@@ -1450,6 +1450,25 @@ static std::string lookup_database_config(const std::string& title_id)
     if (!entry || !entry.IsScalar())
         return {};
     s_database_config = entry.Scalar();
+#ifdef RPCS3_UWP
+    // The Xbox: Multithreaded RSX stays as the core option sets it. The database turns it on for some
+    // games (Minecraft, BLES01976), and on the Xbox the extra thread takes CPU time the game's own threads
+    // need: Minecraft ran at 35-48 fps with it and at 58-60 without. The entry's other settings still apply.
+    if (auto [config, config_error] = yaml_load(s_database_config); config_error.empty() && config.IsMap())
+    {
+        YAML::Node video = std::as_const(config)["Video"];
+        if (video.IsMap() && video.remove("Multithreaded RSX"))
+        {
+            if (video.size() == 0)
+                config.remove("Video");
+            YAML::Emitter out;
+            out << config;
+            s_database_config = config.size() ? std::string(out.c_str()) : std::string();
+            if (log_cb)
+                log_cb(RETRO_LOG_INFO, "RPCS3: Xbox: the database's Multithreaded RSX for %s is left to the core option\n", title_id.c_str());
+        }
+    }
+#endif
     if (log_cb)
         log_cb(RETRO_LOG_INFO, "RPCS3: database settings for %s:\n%s\n", title_id.c_str(), s_database_config.c_str());
     return s_database_config;
