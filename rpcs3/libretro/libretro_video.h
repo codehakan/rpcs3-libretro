@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Emu/RSX/Core/RSXRendererFactory.h"
+#include "Emu/system_config.h"
 #include "Emu/RSX/GSFrameBase.h"
 #include "libretro.h"
 
@@ -84,6 +86,9 @@ public:
 
     void close() override;
     void reset() override;
+    // Upstream asks the window which backend it was made for (GSFrameBase::renderer). The
+    // core has no window of its own: the backend is whatever the setting resolves to.
+    video_renderer renderer() const override { return rsx::resolve_render_backend_type(g_cfg.video.renderer); }
     bool shown() override;
     void hide() override;
     void show() override;

@@ -314,3 +314,9 @@ add_library(3rdparty::miniupnpc ALIAS 3rdparty_miniupnpc)
 add_library(3rdparty::rtmidi ALIAS rtmidi)
 add_library(3rdparty::fusion ALIAS Fusion)
 
+# hidapi: the core's pads come from the libretro frontend, so 3rdparty/hidapi is not
+# carried (.upstream-excluded); upstream's rpcs3_emu still names the target (Wiimote to GunCon3).
+if(NOT TARGET 3rdparty::hidapi)
+	add_library(3rdparty_hidapi_none INTERFACE)
+	add_library(3rdparty::hidapi ALIAS 3rdparty_hidapi_none)
+endif()

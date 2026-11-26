@@ -49,6 +49,7 @@
 #include "libretro_vulkan.h"
 #endif
 #include "Emu/RSX/Null/NullGSRender.h"
+#include "Emu/RSX/Core/RSXRendererFactory.h"
 #include "Emu/IdManager.h"
 #include "Emu/VFS.h"
 #include "Emu/emu_callbacks.h"
@@ -335,8 +336,8 @@ static void libretro_check_frame_stall(bool new_frame)
         counters c{};
         if (rsx::thread* rsx = rsx::get_current_renderer())
         {
-            c.flips = rsx->int_flip_index;
-            c.vblanks = rsx->vblank_count;
+            c.flips = rsx->display_ctrl().get_flip_index();
+            c.vblanks = rsx->display_ctrl().get_vblank_count();
         }
         c.handed = libretro_sw_frames_presented();
         c.requested = g_libretro_vblank_requests;
@@ -3544,29 +3545,11 @@ static void init_emu_callbacks()
         return force_quit;
     };
 
+    // Upstream builds the RSX thread itself now and picks the backend (null, OpenGL,
+    // Vulkan) from the renderer setting in rsx::make_render_backend.
     callbacks.init_gs_render = [](utils::serial* ar)
     {
-        switch (g_cfg.video.renderer.get())
-        {
-        case video_renderer::null:
-            g_fxo->init<rsx::thread, named_thread<NullGSRender>>(ar);
-            break;
-#ifndef LIBRETRO_NO_GL
-        case video_renderer::opengl:
-            g_fxo->init<rsx::thread, named_thread<GLGSRender>>(ar);
-            break;
-#endif
-#ifdef HAVE_VULKAN
-        // Missing until now, so asking for Vulkan quietly got the null
-        // renderer and no picture at all.
-        case video_renderer::vulkan:
-            g_fxo->init<rsx::thread, named_thread<VKGSRender>>(ar);
-            break;
-#endif
-        default:
-            g_fxo->init<rsx::thread, named_thread<NullGSRender>>(ar);
-            break;
-        }
+        rsx::create_render_thread(ar);
     };
 
     callbacks.get_gs_frame = []() -> std::unique_ptr<GSFrameBase>

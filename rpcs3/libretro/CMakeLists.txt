@@ -5,7 +5,7 @@
 # same interface without it, for platforms that have no desktop GL renderer:
 # Android, and macOS, where RPCS3 builds no GL renderer (rpcs3/Emu) and the core
 # draws with Vulkan through MoltenVK.
-if(ANDROID OR APPLE)
+if(ANDROID OR APPLE OR RPCS3_UWP)
     set(LIBRETRO_VIDEO_SRC libretro_video_sw.cpp)
 else()
     set(LIBRETRO_VIDEO_SRC libretro_video.cpp)
@@ -39,6 +39,8 @@ add_library(rpcs3_libretro SHARED
     ${CMAKE_SOURCE_DIR}/rpcs3/Input/product_info.cpp
     ${CMAKE_SOURCE_DIR}/rpcs3/Input/ps_move_config.cpp
     ${CMAKE_SOURCE_DIR}/rpcs3/Input/ps_move_tracker.cpp
+    # The PS Move tracker's blob detection, split out of it upstream (replaces OpenCV)
+    ${CMAKE_SOURCE_DIR}/rpcs3/Input/blob_detector.cpp
     ${CMAKE_SOURCE_DIR}/rpcs3/Input/pad_thread.cpp
 )
 
@@ -79,7 +81,7 @@ target_link_libraries(rpcs3_libretro PRIVATE
 # GL there, only GLES, and this port's video path is written against GL 4.3. It
 # renders with Vulkan into system memory instead - see g_libretro_software_present.
 # Nor on macOS, which has no GL renderer to drive (see LIBRETRO_VIDEO_SRC).
-if(ANDROID OR APPLE)
+if(ANDROID OR APPLE OR RPCS3_UWP)
     target_compile_definitions(rpcs3_libretro PRIVATE LIBRETRO_NO_GL)
 else()
     # GLEW for OpenGL extension loading
@@ -106,7 +108,23 @@ else()
 endif()
 
 # Platform-specific libraries
-if(WIN32)
+if(RPCS3_UWP)
+    # Xbox (UWP, Dev Mode): no OpenGL, no desktop-only DLLs. The port's stubs stand in for the
+    # Win32 functions the console lacks; WinRT and the *FromApp APIs come from the import
+    # libraries uwp/toolchain/mkimplibs.sh makes (on the linker path via the toolchain file).
+    target_sources(rpcs3_libretro PRIVATE
+        libretro_uwp.cpp
+        ${CMAKE_SOURCE_DIR}/uwp/app/uwp_sysstubs.c
+        ${CMAKE_SOURCE_DIR}/uwp/app/uwp_lazyimports.c
+        ${CMAKE_SOURCE_DIR}/uwp/app/uwp_lazyresolve.c
+        ${CMAKE_SOURCE_DIR}/uwp/app/uwp_d3d12_watch.cpp)
+    target_link_libraries(rpcs3_libretro PRIVATE
+        3rdparty::wolfssl 3rdparty::libcurl 3rdparty::zlib 3rdparty::stblib
+        ws2_32 winmm bcrypt
+        winrt_activation winrt_string uwp_memory_6 uwp_memory_5 uwp_memory_3 uwp_memory_1 uwp_file_fromapp)
+    target_link_options(rpcs3_libretro PRIVATE "-L${CMAKE_BINARY_DIR}/uwp-implibs")
+    target_compile_definitions(rpcs3_libretro PRIVATE UNICODE _UNICODE)
+elseif(WIN32)
     target_link_libraries(rpcs3_libretro PRIVATE
         opengl32
         ws2_32
