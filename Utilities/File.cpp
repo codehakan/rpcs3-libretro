@@ -11,6 +11,7 @@
 
 #include "util/asm.hpp"
 #include "util/coro.hpp"
+#include "util/vm.hpp"
 
 // Libretro VFS integration
 #ifdef LIBRETRO_CORE
@@ -29,7 +30,8 @@ using namespace std::literals::string_literals;
 std::string g_libretro_config_dir;
 #endif
 
-#ifdef ANDROID
+#if defined(ANDROID) || defined(RPCS3_UWP)
+// On UWP the frontend sets these to the app package and LocalState folders.
 std::string g_android_executable_dir;
 std::string g_android_config_dir;
 std::string g_android_cache_dir;
@@ -42,6 +44,88 @@ std::string g_android_cache_dir;
 #include <cwchar>
 #include <Windows.h>
 #include <winioctl.h>
+
+#ifdef RPCS3_UWP
+// UWP: files outside the app's own folders (USB drives) are only reachable through the brokered
+// *FromApp APIs (broadFileSystemAccess capability). Each wrapper tries the plain call first and
+// falls back to the brokered one when access is denied.
+extern "C"
+{
+	HANDLE WINAPI CreateFileFromAppW(LPCWSTR, DWORD, DWORD, LPSECURITY_ATTRIBUTES, DWORD, DWORD, HANDLE);
+	HANDLE WINAPI FindFirstFileExFromAppW(LPCWSTR, FINDEX_INFO_LEVELS, LPVOID, FINDEX_SEARCH_OPS, LPVOID, DWORD);
+	BOOL WINAPI GetFileAttributesExFromAppW(LPCWSTR, GET_FILEEX_INFO_LEVELS, LPVOID);
+	BOOL WINAPI CreateDirectoryFromAppW(LPCWSTR, LPSECURITY_ATTRIBUTES);
+	BOOL WINAPI RemoveDirectoryFromAppW(LPCWSTR);
+	BOOL WINAPI DeleteFileFromAppW(LPCWSTR);
+	BOOL WINAPI CopyFileFromAppW(LPCWSTR, LPCWSTR, BOOL);
+	BOOL WINAPI MoveFileFromAppW(LPCWSTR, LPCWSTR);
+}
+
+namespace
+{
+	bool uwp_access_denied()
+	{
+		return GetLastError() == ERROR_ACCESS_DENIED;
+	}
+
+	HANDLE uwp_CreateFileW(LPCWSTR name, DWORD access, DWORD share, LPSECURITY_ATTRIBUTES sa, DWORD disp, DWORD flags, HANDLE tmpl)
+	{
+		const HANDLE h = ::CreateFileW(name, access, share, sa, disp, flags, tmpl);
+		return h == INVALID_HANDLE_VALUE && uwp_access_denied() ? CreateFileFromAppW(name, access, share, sa, disp, flags, tmpl) : h;
+	}
+
+	HANDLE uwp_FindFirstFileExW(LPCWSTR name, FINDEX_INFO_LEVELS level, LPVOID data, FINDEX_SEARCH_OPS op, LPVOID filter, DWORD flags)
+	{
+		const HANDLE h = ::FindFirstFileExW(name, level, data, op, filter, flags);
+		return h == INVALID_HANDLE_VALUE && uwp_access_denied() ? FindFirstFileExFromAppW(name, level, data, op, filter, flags) : h;
+	}
+
+	BOOL uwp_GetFileAttributesExW(LPCWSTR name, GET_FILEEX_INFO_LEVELS level, LPVOID info)
+	{
+		return ::GetFileAttributesExW(name, level, info) || (uwp_access_denied() && GetFileAttributesExFromAppW(name, level, info));
+	}
+
+	BOOL uwp_CreateDirectoryW(LPCWSTR name, LPSECURITY_ATTRIBUTES sa)
+	{
+		return ::CreateDirectoryW(name, sa) || (uwp_access_denied() && CreateDirectoryFromAppW(name, sa));
+	}
+
+	BOOL uwp_RemoveDirectoryW(LPCWSTR name)
+	{
+		return ::RemoveDirectoryW(name) || (uwp_access_denied() && RemoveDirectoryFromAppW(name));
+	}
+
+	BOOL uwp_DeleteFile(LPCWSTR name)
+	{
+		return ::DeleteFileW(name) || (uwp_access_denied() && DeleteFileFromAppW(name));
+	}
+
+	BOOL uwp_CopyFileW(LPCWSTR from, LPCWSTR to, BOOL fail_if_exists)
+	{
+		return ::CopyFileW(from, to, fail_if_exists) || (uwp_access_denied() && CopyFileFromAppW(from, to, fail_if_exists));
+	}
+
+	BOOL uwp_MoveFileExW(LPCWSTR from, LPCWSTR to, DWORD flags)
+	{
+		if (::MoveFileExW(from, to, flags))
+			return TRUE;
+		if (!uwp_access_denied())
+			return FALSE;
+		// The brokered move can't replace: remove the target first when asked to.
+		if (flags & MOVEFILE_REPLACE_EXISTING)
+			uwp_DeleteFile(to);
+		return MoveFileFromAppW(from, to);
+	}
+}
+
+#define CreateFileW uwp_CreateFileW
+#define FindFirstFileExW uwp_FindFirstFileExW
+#define GetFileAttributesExW uwp_GetFileAttributesExW
+#define CreateDirectoryW uwp_CreateDirectoryW
+#define RemoveDirectoryW uwp_RemoveDirectoryW
+#define CopyFileW uwp_CopyFileW
+#define MoveFileExW uwp_MoveFileExW
+#endif
 
 static std::unique_ptr<wchar_t[]> to_wchar(std::string_view source)
 {
@@ -597,6 +681,10 @@ namespace fs
 				const u64 pos = m_pos;
 				ovl.Offset = DWORD(pos);
 				ovl.OffsetHigh = DWORD(pos >> 32);
+#ifdef RPCS3_UWP
+				// The kernel can't fault in lazily committed guest pages (sys_vm memory).
+				utils::memory_commit_lazy(data, size);
+#endif
 				ensure(ReadFile(m_handle, data, size, &nread, &ovl) || GetLastError() == ERROR_HANDLE_EOF); // "file::read"
 				nread_sum += nread;
 				m_pos += nread;
@@ -625,6 +713,10 @@ namespace fs
 				OVERLAPPED ovl{};
 				ovl.Offset = DWORD(offset);
 				ovl.OffsetHigh = DWORD(offset >> 32);
+#ifdef RPCS3_UWP
+				// The kernel can't fault in lazily committed guest pages (sys_vm memory).
+				utils::memory_commit_lazy(data, size);
+#endif
 				ensure(ReadFile(m_handle, data, size, &nread, &ovl) || GetLastError() == ERROR_HANDLE_EOF); // "file::read"
 				nread_sum += nread;
 
@@ -654,7 +746,23 @@ namespace fs
 				const u64 pos = m_pos.fetch_add(size);
 				ovl.Offset = DWORD(pos);
 				ovl.OffsetHigh = DWORD(pos >> 32);
+#ifdef RPCS3_UWP
+				// The kernel can't fault in lazily committed guest pages (sys_vm memory).
+				utils::memory_commit_lazy(data, size);
+#endif
+#ifdef RPCS3_UWP
+				// Name the file: a full drive otherwise ends the app as "Verification failed" with no path.
+				if (!WriteFile(m_handle, data, size, &nwritten, &ovl))
+				{
+					const DWORD error = GetLastError();
+					wchar_t name[1024]{};
+					const DWORD len = GetFinalPathNameByHandleW(m_handle, name, 1023, FILE_NAME_NORMALIZED);
+					fmt::throw_exception("file::write of %u bytes at 0x%llx failed for '%s' (error=%s)", size, pos,
+						len && len < 1023 ? wchar_to_utf8(name) : std::string("?"), fmt::win_error{error, nullptr});
+				}
+#else
 				ensure(WriteFile(m_handle, data, size, &nwritten, &ovl)); // "file::write"
+#endif
 				ensure(nwritten == size);
 				nwritten_sum += nwritten;
 
@@ -1840,7 +1948,11 @@ bool fs::remove_file(const std::string& path)
 	}
 
 #ifdef _WIN32
+#ifdef RPCS3_UWP
+	if (!uwp_DeleteFile(to_wchar(path).get()))
+#else
 	if (!DeleteFileW(to_wchar(path).get()))
+#endif
 	{
 		g_tls_error = to_error(GetLastError());
 		return false;
@@ -2602,7 +2714,7 @@ std::string fs::get_executable_path()
 
 std::string fs::get_executable_dir()
 {
-#ifdef ANDROID
+#if defined(ANDROID) || defined(RPCS3_UWP)
 	return g_android_executable_dir;
 #else
 	// Use magic static
@@ -2733,7 +2845,7 @@ const std::string& fs::get_config_dir([[maybe_unused]] bool get_config_subdirect
 		return g_libretro_config_dir;
 	}
 #endif
-#ifdef ANDROID
+#if defined(ANDROID) || defined(RPCS3_UWP)
 	return g_android_config_dir;
 #else
 	// Use magic static
@@ -2836,7 +2948,7 @@ const std::string& fs::get_cache_dir()
 	if (!g_libretro_config_dir.empty())
 		return g_libretro_config_dir;
 #endif
-#ifdef ANDROID
+#if defined(ANDROID) || defined(RPCS3_UWP)
 	return g_android_cache_dir;
 #else
 	static const std::string s_dir = []

@@ -28,6 +28,7 @@
 #include "../Program/SPIRVCommon.h"
 
 #include "util/asm.hpp"
+#include "Emu/cache_utils.hpp"
 #include <vulkan/vulkan_core.h>
 
 namespace vk
@@ -292,6 +293,14 @@ namespace vk
 		}
 		properties.state.enable_depth_bias(true);
 		properties.state.enable_depth_bounds_test(depth_bounds_support);
+#ifdef RPCS3_UWP
+		// Depth bias is pipeline state here (VKPipelineCompiler.cpp), as vkCmdSetDepthBias would set it.
+		if (g_uwp_static_pipeline_state && raster.poly_offset_fill_enabled)
+		{
+			properties.state.rs.depthBiasConstantFactor = raster.poly_offset_bias;
+			properties.state.rs.depthBiasSlopeFactor = raster.poly_offset_scale;
+		}
+#endif
 
 		if (depth_stencil.depth_test_enabled)
 		{
@@ -312,11 +321,45 @@ namespace vk
 		}
 
 		// LogicOp and Blend are mutually exclusive. If both are enabled, LogicOp takes precedence.
+#ifdef RPCS3_UWP
+		// D3D12 does logic ops on UINT render targets only, and Dozen passes them on for the UNORM ones
+		// used here, so the pipeline fails with E_INVALIDARG and RSX dies with "Out of host memory"
+		// (BLEACH: Soul Resurreccion, an INVERT draw on B8G8R8A8). The ops that are plain writes become
+		// those writes; the rest draw without the logic op, which only gets that draw's colours wrong.
+		if (blend.logic_op_enabled)
+		{
+			switch (blend.logic_operation)
+			{
+			case rsx::logic_op::logic_copy:
+				break;
+			case rsx::logic_op::logic_noop:
+				for (uint index = 0; index < num_draw_buffers; ++index)
+					properties.state.set_color_mask(index, false, false, false, false);
+				break;
+			case rsx::logic_op::logic_clear:
+				for (uint index = 0; index < num_draw_buffers; ++index)
+					properties.state.enable_blend(index, VK_BLEND_FACTOR_ZERO, VK_BLEND_FACTOR_ZERO, VK_BLEND_FACTOR_ZERO, VK_BLEND_FACTOR_ZERO, VK_BLEND_OP_ADD, VK_BLEND_OP_ADD);
+				break;
+			case rsx::logic_op::logic_invert:
+				// The fragment shader writes 1.0 (UWP_LOGIC_INVERT_BIT), so src * (1 - dst) = 1 - dst = ~dst
+				for (uint index = 0; index < num_draw_buffers; ++index)
+					properties.state.enable_blend(index, VK_BLEND_FACTOR_ONE_MINUS_DST_COLOR, VK_BLEND_FACTOR_ONE_MINUS_DST_ALPHA, VK_BLEND_FACTOR_ZERO, VK_BLEND_FACTOR_ZERO, VK_BLEND_OP_ADD, VK_BLEND_OP_ADD);
+				break;
+			default:
+				if (static atomic_t<bool> s_logged = false; !s_logged.exchange(true))
+					rsx_log.todo("UWP: logic op 0x%x drawn without it (D3D12 has logic ops for UINT targets only)", static_cast<u32>(blend.logic_operation));
+				break;
+			}
+		}
+		else
+#else
 		if (blend.logic_op_enabled)
 		{
 			properties.state.enable_logic_op(vk::get_logic_op(blend.logic_operation));
 		}
-		else if (!force_disable_blending)
+		else
+#endif
+		if (!force_disable_blending)
 		{
 			VkBlendFactor sfactor_rgb, sfactor_a, dfactor_rgb, dfactor_a;
 			VkBlendOp equation_rgb, equation_a;
@@ -368,6 +411,18 @@ namespace vk
 					0xFF, 0xFF); //write mask, func_mask, ref are dynamic
 			}
 
+#ifdef RPCS3_UWP
+			if (g_uwp_static_pipeline_state)
+			{
+				// Masks are pipeline state here (VKPipelineCompiler.cpp); the reference stays dynamic.
+				properties.state.ds.front.compareMask = REGS(ctx)->stencil_func_mask();
+				properties.state.ds.front.writeMask = REGS(ctx)->stencil_mask();
+				const bool two_sided = REGS(ctx)->two_sided_stencil_test_enabled();
+				properties.state.ds.back.compareMask = two_sided ? REGS(ctx)->back_stencil_func_mask() : REGS(ctx)->stencil_func_mask();
+				properties.state.ds.back.writeMask = two_sided ? REGS(ctx)->back_stencil_mask() : REGS(ctx)->stencil_mask();
+			}
+#endif
+
 			if (ds && ds->samples() > 1 && !(ds->stencil_init_flags & 0xFF00))
 			{
 				if (properties.state.ds.front.failOp != VK_STENCIL_OP_KEEP ||
@@ -408,6 +463,26 @@ VKGSRender::VKGSRender(rsx::context* ctx, rsx::display_output* output) noexcept 
 {
 	on_bind_context(m_ctx);
 
+#ifdef RPCS3_UWP
+	// Per game: the VkPipelineCache file (VKPipelineCompiler.cpp) and Dozen's D3D12 PSO library,
+	// which Dozen opens when the device is created (DZN_PSO_LIBRARY) and saves along with the
+	// pipeline cache. Opt-in with LocalState/pso_library (uwp_main.cpp).
+	if (std::string cache_path = rpcs3::cache::get_ppu_cache(); !cache_path.empty())
+	{
+		fs::create_path(cache_path + "shaders_cache/");
+		g_uwp_pipeline_cache_path = cache_path + "shaders_cache/dzn_pipeline_cache.bin";
+	}
+	else
+	{
+		g_uwp_pipeline_cache_path.clear();
+	}
+
+	const std::string pso_library = g_uwp_pipeline_cache_path.empty() || !g_uwp_pso_library ? std::string() : g_uwp_pipeline_cache_path.substr(0, g_uwp_pipeline_cache_path.size() - 22) + "dzn_pso_library.bin";
+#ifdef _WIN32
+	_putenv_s("DZN_PSO_LIBRARY", pso_library.c_str()); // empty removes it (also from the process environment)
+#endif
+	rsx_log.notice("UWP: D3D12 PSO library: %s", pso_library.empty() ? "off" : pso_library);
+#endif
 	// Initialize dependencies
 	g_fxo->need<rsx::dma_manager>();
 	g_fxo->need<vk::driver_manager_thread>();
@@ -1228,6 +1303,83 @@ bool VKGSRender::on_vram_exhausted(rsx::problem_severity severity)
 	return any_cache_relieved;
 }
 
+#ifdef RPCS3_UWP
+// The Xbox build caps video memory far below what Dozen reports (1.5 GB by default, it comes out of
+// the app's 5 GB). A game that uploads textures quickly can go from a third of that to all of it in
+// under a second (Blitz: The League II). The allocation that fails then usually comes from inside
+// the texture cache, where evict_unused cannot take the cache lock, and the game ends. So when the
+// cap is close and the texture cache is over its quota, run the same eviction here, on a frame
+// boundary, where nothing holds the lock.
+void VKGSRender::uwp_trim_texture_cache()
+{
+	const auto resources = res();
+	if (!resources || vk::is_uninterruptible())
+	{
+		return;
+	}
+
+	static u64 s_next_check = 0;
+	const u64 now = get_system_time();
+	if (now < s_next_check)
+	{
+		return;
+	}
+
+	const auto mem_info = m_device->get_memory_mapping();
+	const u64 used = vk::vmm_get_application_memory_usage(mem_info.device_local);
+	if (!mem_info.device_local_total_bytes || used < (mem_info.device_local_total_bytes / 100) * 85)
+	{
+		return;
+	}
+
+	if (!resources->texture_cache.is_overallocated())
+	{
+		// Something else fills the memory; look again in a second
+		s_next_check = now + 1'000'000;
+		return;
+	}
+
+	// Hard sync first, as on_vram_exhausted does, so nothing in flight still uses the textures
+	flush_command_queue(true, true);
+	g_fxo->get<vk::driver_manager_thread>().drain();
+
+	// Keep the textures that are bound right now
+	std::set<u32> exclusion_list;
+	auto scan_array = [&](const auto& texture_array)
+	{
+		for (auto i = 0ull; i < texture_array.size(); ++i)
+		{
+			const auto& tex = texture_array[i];
+			const auto addr = rsx::get_address(m_ctx, tex.offset(), tex.location());
+			exclusion_list.insert(addr);
+		}
+	};
+
+	scan_array(REGS(m_ctx)->fragment_textures);
+	scan_array(REGS(m_ctx)->vertex_textures);
+
+	bool relieved = false;
+	{
+		// Hold the secondary lock guard to prevent threads from trying to touch access violation handler stuff
+		std::lock_guard lock(m_secondary_cb_guard);
+		relieved = resources->texture_cache.evict_unused(exclusion_list);
+	}
+
+	relieved |= resources->texture_cache.handle_memory_pressure(rsx::problem_severity::severe);
+
+	if (relieved)
+	{
+		m_samplers_dirty.store(true);
+	}
+
+	rsx_log.warning("UWP: video memory at %lluM of %lluM, trimmed the texture cache on the frame boundary (%s)",
+		used >> 20, mem_info.device_local_total_bytes >> 20, relieved ? "textures evicted" : "nothing to evict");
+
+	// Evicting costs a hard sync and re-uploads. Don't repeat it every frame if it doesn't help.
+	s_next_check = now + (relieved ? 1'000'000 : 10'000'000);
+}
+#endif
+
 void VKGSRender::on_descriptor_pool_fragmentation(bool is_fatal)
 {
 	if (!is_fatal)
@@ -1657,6 +1809,9 @@ void VKGSRender::clear()
 
 void VKGSRender::flush_command_queue(bool hard_sync, bool do_not_switch)
 {
+#ifdef RPCS3_UWP
+	rsx::uwp_rsx_scope uwp_scope(rsx::uwp_phase_submit);
+#endif
 	close_and_submit_command_buffer();
 
 	if (hard_sync)
@@ -1682,6 +1837,9 @@ void VKGSRender::flush_command_queue(bool hard_sync, bool do_not_switch)
 		// NOTE: Even in the case of a hard sync, this is required to free any waiters on the CB (ZCULL)
 		m_current_command_buffer = m_primary_cb_list.next();
 		m_current_command_buffer->reset();
+#ifdef RPCS3_UWP
+		m_primary_cb_list.trim();
+#endif
 	}
 	else
 	{
@@ -2887,6 +3045,9 @@ bool VKGSRender::check_occlusion_query_status(rsx::reports::occlusion_query_info
 
 void VKGSRender::get_occlusion_query_result(rsx::reports::occlusion_query_info* query)
 {
+#ifdef RPCS3_UWP
+	rsx::uwp_rsx_scope uwp_scope(rsx::uwp_phase_query);
+#endif
 	auto &data = m_occlusion_map[query->slot_index];
 	if (data.indices.empty())
 		return;

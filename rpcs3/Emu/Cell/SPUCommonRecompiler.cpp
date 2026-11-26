@@ -849,6 +849,8 @@ void spu_cache::initialize(bool build_existing_cache)
 {
 	jit_write_guard jit_guard;
 
+	const auto init_start = std::chrono::steady_clock::now();
+
 	spu_runtime::g_interpreter = spu_runtime::g_gateway;
 
 	if (g_cfg.core.spu_decoder == spu_decoder_type::_static || g_cfg.core.spu_decoder == spu_decoder_type::dynamic)
@@ -1025,6 +1027,9 @@ void spu_cache::initialize(bool build_existing_cache)
 
 		auto compile_program = [&](spu_program&& program) -> spu_function_t
 		{
+#ifdef RPCS3_UWP
+			rpcs3::utils::uwp_compile_gate mem_gate;
+#endif
 #ifdef ARCH_ARM64
 			return compile_spu_llvm_with_retry(compiler, program);
 #else
@@ -1307,6 +1312,8 @@ void spu_cache::initialize(bool build_existing_cache)
 	}
 
 	spu_log.notice("SPU Runtime: Workers built %u programs.", built_total);
+	spu_log.always()("SPU Runtime: %u workers built %u programs from %u cached functions in %.3fs", workers.size(), built_total, func_list.size(),
+		std::chrono::duration<double>(std::chrono::steady_clock::now() - init_start).count());
 
 	if (Emu.IsStopped())
 	{
@@ -2204,11 +2211,22 @@ void spu_recompiler_base::dispatch(spu_thread& spu, void*, u8* rip)
 	pthread_jit_write_protect_np(false);
 #endif
 	auto program = spu.jit->analyse(spu._ptr<u32>(0), spu.pc);
+	const auto compile_start = std::chrono::steady_clock::now();
 #ifdef ARCH_ARM64
 	const auto func = compile_spu_llvm_with_retry(spu.jit, program);
 #else
 	const auto func = spu.jit->compile(std::move(program));
 #endif
+
+	// Startup stall timing: log slow on-demand compiles and a running total
+	{
+		static atomic_t<u64> s_count = 0, s_us = 0;
+		const u64 us = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - compile_start).count();
+		const u64 n = ++s_count, total = s_us += us;
+
+		if (us >= 20'000 || (n & (n - 1)) == 0)
+			spu_log.always()("SPU on-demand compile [0x%05x] took %.3fs (%u compiles, %.3fs total)", spu.pc, us / 1e6, n, total / 1e6);
+	}
 
 	if (!func)
 	{
@@ -9145,6 +9163,11 @@ struct spu_llvm_worker
 	}
 };
 
+#ifdef RPCS3_UWP
+// Background (tier 2) SPU LLVM compile workers; 0 keeps RPCS3's count (set in uwp_main.cpp)
+u32 g_uwp_spu_llvm_workers = 4;
+#endif
+
 // SPU LLVM recompiler thread context
 struct spu_llvm
 {
@@ -9232,6 +9255,17 @@ struct spu_llvm
 		{
 			worker_count = 2;
 		}
+
+#ifdef RPCS3_UWP
+		// The Xbox's 8 threads get 2 workers above. New SPU code runs as slow interpreter calls until
+		// a worker gets to it, which held GTA V at 1-2 fps for ~40 s when it reached a new area.
+		if (g_uwp_spu_llvm_workers)
+		{
+			worker_count = g_uwp_spu_llvm_workers;
+		}
+
+		spu_log.always()("SPU LLVM: %u background compile workers", worker_count);
+#endif
 
 		u32 worker_index = 0;
 		u32 notify_compile_count = 0;

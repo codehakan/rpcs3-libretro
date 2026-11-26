@@ -12,6 +12,10 @@
 
 #include "util/cpu_stats.hpp"
 
+#ifdef RPCS3_UWP
+namespace rsx { extern atomic_t<u64> g_uwp_overlay_update_at_us, g_uwp_overlay_update_max_us; } // RSXThread.cpp
+#endif
+
 namespace rsx
 {
 	namespace overlays
@@ -516,6 +520,10 @@ namespace rsx
 				if (!m_is_initialised || !m_force_update)
 				{
 					m_update_timer.Start();
+#ifdef RPCS3_UWP
+					const u64 uwp_start = get_system_time();
+					const auto uwp_done = [&]() { const u64 t = get_system_time(); rsx::g_uwp_overlay_update_at_us = t; rsx::g_uwp_overlay_update_max_us.fetch_op([&](u64& v) { v = std::max(v, t - uwp_start); }); };
+#endif
 
 					auto& rsx_thread = g_fxo->get<rsx::thread>();
 
@@ -576,6 +584,9 @@ namespace rsx
 						break;
 					}
 					}
+#ifdef RPCS3_UWP
+					uwp_done();
+#endif
 				}
 
 				// 2. Format output string
@@ -619,7 +630,11 @@ namespace rsx
 					                         " RSX   : %04.1f %% ( 1)\n"
 					                         " Total : %04.1f %% (%2u)\n\n"
 					                         "%s\n"
+#ifdef RPCS3_UWP
+					                         " GPU   : %02u %%", // RSX load: busy time of the emulated PS3 GPU
+#else
 					                         " RSX   : %02u %%",
+#endif
 					    m_fps, m_frametime, std::string(title1_high.size(), ' '), m_ppu_usage, m_ppus, m_spu_usage, m_spus, m_rsx_usage, m_cpu_usage, m_total_threads, std::string(title2.size(), ' '), m_rsx_load);
 					break;
 				}

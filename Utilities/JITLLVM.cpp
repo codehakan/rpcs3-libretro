@@ -267,7 +267,14 @@ struct MemoryManager1 : llvm::RTDyldMemoryManager
 
 	llvm::JITSymbol findSymbol(const std::string& name) override
 	{
-		u64 addr = RTDyldMemoryManager::getSymbolAddress(name);
+		// Guest function symbols ("__0x...", calls into another JIT instance) are never in a host DLL, so skip
+		// the process-wide search for them (suspected cause of 16.6 s of linking for Watch Dogs on Xbox).
+		u64 addr = m_symbols_cement && name.starts_with("__0x") ? m_symbols_cement(name) : 0;
+
+		if (!addr)
+		{
+			addr = RTDyldMemoryManager::getSymbolAddress(name);
+		}
 
 		if (!addr && m_symbols_cement)
 		{
@@ -394,7 +401,14 @@ struct MemoryManager2 : llvm::RTDyldMemoryManager
 
 	llvm::JITSymbol findSymbol(const std::string& name) override
 	{
-		u64 addr = RTDyldMemoryManager::getSymbolAddress(name);
+		// Guest function symbols ("__0x...", calls into another JIT instance) are never in a host DLL, so skip
+		// the process-wide search for them (suspected cause of 16.6 s of linking for Watch Dogs on Xbox).
+		u64 addr = m_symbols_cement && name.starts_with("__0x") ? m_symbols_cement(name) : 0;
+
+		if (!addr)
+		{
+			addr = RTDyldMemoryManager::getSymbolAddress(name);
+		}
 
 		if (!addr && m_symbols_cement)
 		{
@@ -528,6 +542,15 @@ public:
 				if (out.empty())
 				{
 					jit_log.error("LLVM: Failed to unzip module: '%s'", path);
+					return nullptr;
+				}
+
+				// On damaged data the old method returns its whole scratch buffer, which LLVM then dies on
+				// ('string table empty', a damaged file on the Xbox's USB drive). When the trailer gave a
+				// plausible size, the output must match it; otherwise treat the file as missing (recompiled).
+				if (buf && out.size() != out_size)
+				{
+					jit_log.error("LLVM: Damaged module file (%u bytes instead of %u), recompiling it: '%s'", out.size(), out_size, path);
 					return nullptr;
 				}
 
@@ -819,7 +842,15 @@ jit_compiler::jit_compiler(const std::unordered_map<std::string, u64>& _link, st
 
 	if (fs::statfs(fs::get_cache_dir(), stats))
 	{
+#ifdef RPCS3_UWP
+		// UWP reports a small per-app figure for LocalState, far below what the app can actually
+		// write, so the cache budget ran out and modules were left uncached. Don't budget there.
+		static atomic_t<bool> s_logged = false;
+		if (!s_logged.exchange(true))
+			jit_log.notice("LLVM: cache drive reports 0x%x bytes free (not used as a budget on UWP)", stats.avail_free);
+#else
 		m_disk_space = stats.avail_free / 4;
+#endif
 	}
 }
 

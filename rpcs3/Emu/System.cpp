@@ -79,6 +79,10 @@ emu_callbacks g_emu_callbacks {};
 
 std::string g_cfg_defaults;
 
+#ifdef RPCS3_UWP
+std::string g_uwp_config_override_path; // set by the app
+#endif
+
 atomic_t<u64> g_watchdog_hold_ctr{0};
 
 extern bool ppu_load_exec(const ppu_exec_object&, bool virtual_load, const std::string&, utils::serial* = nullptr);
@@ -657,6 +661,10 @@ void Emulator::Init()
 		{
 			make_path_verbose(dev_hdd0 + "game/", false);
 			make_path_verbose(dev_hdd0 + reinterpret_cast<const char*>(u8"game/＄locks/"), false);
+#ifdef RPCS3_UWP
+			// Not for the XMB: it lists this folder (no PARAM.SFO) as "Corrupted Data".
+			if (!m_path.ends_with("vsh/module/vsh.self"))
+#endif
 			make_path_verbose(dev_hdd0 + "game/TEST12345/USRDIR/", false); // Some test elfs rely on this
 			make_path_verbose(dev_hdd0 + "home/", false);
 			make_path_verbose(dev_hdd0 + "home/" + m_usr + "/", false);
@@ -1856,6 +1864,33 @@ game_boot_result Emulator::Load(const std::string& title_id, bool is_disc_patch,
 					sys_log.error("Failed to apply database config");
 				}
 			}
+
+#ifdef RPCS3_UWP
+			// The shader interpreter modes are left out of the Xbox menu, but a config.yml or custom config
+			// saved by an older build can still hold one: its preload took 72 minutes and 1.1 GB on Dozen.
+			// Test runs can still pick it with config_override.yml below.
+			if (g_cfg.video.shadermode == shader_mode::async_with_interpreter || g_cfg.video.shadermode == shader_mode::interpreter_only)
+			{
+				sys_log.warning("UWP: shader mode '%s' replaced by Async Recompiler (the interpreter is too slow to build on the Xbox)", g_cfg.video.shadermode.to_string());
+				g_cfg.video.shadermode.set(shader_mode::async_recompiler);
+			}
+
+			// Test runs: settings from LocalState/config_override.yml on top of every boot's config
+			// (YAML as in config.yml), for A/B runs in games without touching their own configs.
+			if (!g_uwp_config_override_path.empty())
+			{
+				if (fs::file cfg_file{g_uwp_config_override_path})
+				{
+					const std::string text = cfg_file.to_string();
+					sys_log.always()("UWP: applying config override %s:\n%s", g_uwp_config_override_path, text);
+
+					if (!g_cfg.from_string(text))
+					{
+						sys_log.error("UWP: failed to apply config override");
+					}
+				}
+			}
+#endif
 
 			// Disable incompatible settings
 			fixup_settings(&_psf);

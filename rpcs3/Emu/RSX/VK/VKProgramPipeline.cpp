@@ -8,8 +8,20 @@
 
 #include "../Program/SPIRVCommon.h"
 
+#ifdef RPCS3_UWP
+u32 g_uwp_desc_pool_max = 4096;
+// New vertex/fragment programs are only decompiled on the RSX thread; their GLSL -> SPIR-V
+// compile (~12 ms each on the Xbox, dozens at once when a room loads) runs on the pipeline
+// compiler threads. LocalState/sync_shader_compile turns it off (uwp_main.cpp).
+bool g_uwp_deferred_shader_compile = true;
+#endif
+
 namespace vk
 {
+#ifdef RPCS3_UWP
+	extern atomic_t<u64> g_uwp_pipelines_created; // VKPipelineCompiler.cpp
+#endif
+
 	namespace glsl
 	{
 		using namespace ::glsl;
@@ -124,6 +136,16 @@ namespace vk
 
 			return m_handle;
 		}
+
+#ifdef RPCS3_UWP
+		VkShaderModule shader::compile_once()
+		{
+			// Programs are shared by many pipelines; whichever compiler thread gets there first compiles.
+			static std::mutex s_locks[16];
+			std::lock_guard lock(s_locks[(reinterpret_cast<uptr>(this) >> 6) % 16]);
+			return m_handle ? m_handle : compile();
+		}
+#endif
 
 		void shader::destroy()
 		{
@@ -267,6 +289,8 @@ namespace vk
 			create_pipeline_layout();
 			ensure(m_pipeline_layout);
 
+			const auto pipe_start = std::chrono::steady_clock::now();
+
 			if (is_graphics_pipe)
 			{
 				VkGraphicsPipelineCreateInfo create_info = *p_graphics_info;
@@ -278,6 +302,19 @@ namespace vk
 				VkComputePipelineCreateInfo create_info = *p_compute_info;
 				create_info.layout = m_pipeline_layout;
 				CHECK_RESULT(vkCreateComputePipelines(m_device, pipeline_cache, 1, &create_info, nullptr, &m_pipeline));
+			}
+
+			// Startup stall timing: slow pipelines and a running total
+			{
+				static atomic_t<u64> s_count = 0, s_us = 0;
+				const u64 us = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - pipe_start).count();
+				const u64 n = ++s_count, total = s_us += us;
+#ifdef RPCS3_UWP
+				g_uwp_pipelines_created++;
+#endif
+
+				if (us >= 50'000 || (n & (n - 1)) == 0)
+					rsx_log.always()("VK: %s pipeline took %.3fs (%u pipelines, %.3fs total)", is_graphics_pipe ? "graphics" : "compute", us / 1e6, n, total / 1e6);
 			}
 
 			m_linked = true;
@@ -698,7 +735,12 @@ namespace vk
 		void descriptor_table_t::create_descriptor_pool()
 		{
 			m_descriptor_pool = std::make_unique<descriptor_pool>();
+			#ifdef RPCS3_UWP
+			// Test switch for the Xbox memory budget: LocalState/desc_pool_max (see uwp_main.cpp).
+			m_descriptor_pool->create(*vk::g_render_device, m_descriptor_pool_sizes, 16u, g_uwp_desc_pool_max);
+#else
 			m_descriptor_pool->create(*vk::g_render_device, m_descriptor_pool_sizes, 16u, 4096u);
+#endif
 		}
 
 		void descriptor_table_t::validate() const

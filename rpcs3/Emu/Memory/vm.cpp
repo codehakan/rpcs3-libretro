@@ -1053,12 +1053,12 @@ namespace vm
 		}
 		else if (is_noop)
 		{
-			std::memset(g_sudo_addr + addr, 0, size);
+			utils::memory_zero(g_sudo_addr + addr, size);
 		}
 		else if (!shm)
 		{
-			utils::memory_protect(g_base_addr + addr, size, utils::protection::no);
-			std::memset(g_sudo_addr + addr, 0, size);
+			utils::memory_protect_freed(g_base_addr + addr, size);
+			utils::memory_zero(g_sudo_addr + addr, size);
 		}
 		else
 		{
@@ -1174,9 +1174,23 @@ namespace vm
 		ensure(addr % 4096 == 0);
 		ensure(size % 4096 == 0);
 
+#ifdef RPCS3_UWP
+		// VirtualLock always fails in the Xbox app: don't pay for the call and an error log line on
+		// every allocation (20k times while Portal 2 loads)
+		static atomic_t<bool> s_lock_failed = false;
+
+		if (s_lock_failed)
+		{
+			return;
+		}
+#endif
+
 		if (!utils::memory_lock(g_sudo_addr + addr, size))
 		{
 			vm_log.error("Failed to lock sudo memory (addr=0x%x, size=0x%x). Consider increasing your system limits.", addr, size);
+#ifdef RPCS3_UWP
+			s_lock_failed = true;
+#endif
 		}
 	}
 
@@ -1364,7 +1378,13 @@ namespace vm
 			};
 
 			// Special path for whole-allocated areas allowing 4k granularity
+#ifdef RPCS3_UWP
+			// Page-file sections are committed in full on UWP (the whole 256 MB stack and video
+			// blocks would count against the Xbox's 5 GB): commit pages when they are first touched.
+			m_common = std::make_shared<utils::shm>(size, utils::shm::lazy_commit);
+#else
 			m_common = std::make_shared<utils::shm>(size, fmt::format("_block_x%08x", addr));
+#endif
 
 			if (!map_critical(vm::_ptr<u8>(addr), this->flags & block_size_4k && utils::get_page_size() > 4096 ? utils::protection::rw : utils::protection::no) || !map_critical(vm::get_super_ptr(addr), utils::protection::rw))
 			{
@@ -1493,7 +1513,12 @@ namespace vm
 			shm = *src;
 		else
 		{
+#ifdef RPCS3_UWP
+			// Allocations take RAM only for the pages that get touched (see block_t::block_t).
+			shm = std::make_shared<utils::shm>(size, utils::shm::lazy_commit);
+#else
 			shm = std::make_shared<utils::shm>(size);
+#endif
 		}
 
 		const u32 max = (this->addr + this->size - size) & (0 - align);
@@ -1572,7 +1597,12 @@ namespace vm
 			shm = *src;
 		else
 		{
+#ifdef RPCS3_UWP
+			// Allocations take RAM only for the pages that get touched (see block_t::block_t).
+			shm = std::make_shared<utils::shm>(size, utils::shm::lazy_commit);
+#else
 			shm = std::make_shared<utils::shm>(size);
+#endif
 		}
 
 		vm::writer_lock lock;
@@ -1880,7 +1910,11 @@ namespace vm
 	{
 		if (flags & preallocated)
 		{
+#ifdef RPCS3_UWP
+			m_common = std::make_shared<utils::shm>(size, utils::shm::lazy_commit);
+#else
 			m_common = std::make_shared<utils::shm>(size, fmt::format("_block_x%08x", addr));
+#endif
 			m_common->map_critical(vm::base(addr), this->flags & block_size_4k && utils::get_page_size() > 4096 ? utils::protection::rw : utils::protection::no);
 			m_common->map_critical(vm::get_super_ptr(addr));
 		}
@@ -2306,7 +2340,9 @@ namespace vm
 
 	inline namespace ps3_
 	{
+#ifndef RPCS3_UWP
 		static utils::shm s_hook{0x800000000, ""};
+#endif
 
 		void init()
 		{
@@ -2342,10 +2378,16 @@ namespace vm
 			std::memset(g_range_lock_set, 0, sizeof(g_range_lock_set));
 			std::memset(g_range_lock_bits, 0, sizeof(g_range_lock_bits));
 
+#ifdef RPCS3_UWP
+			// The hook area is a 32 GB sparse-file mapping on desktop Windows, which UWP refuses
+			// (ERROR_INVALID_PARAMETER). Nothing in the interpreter path uses it, so leave it
+			// reserved; an access there shows up as a fault in the 0x8'0000'0000 range.
+#else
 #ifdef _WIN32
 			utils::memory_release(g_hook_addr, 0x800000000);
 #endif
 			ensure(s_hook.map(g_hook_addr, utils::protection::rw, true));
+#endif
 		}
 	}
 
@@ -2369,7 +2411,7 @@ namespace vm
 		utils::memory_decommit(g_exec_addr, 0x200000000);
 		utils::memory_decommit(g_stat_addr, 0x100000000);
 
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(RPCS3_UWP)
 		s_hook.unmap(g_hook_addr);
 		ensure(utils::memory_reserve(0x800000000, g_hook_addr));
 #else

@@ -23,6 +23,7 @@
 #include "Core/RSXDisplayEngine.h"
 #include "Core/RSXDisplayOutput.h"
 #include "Core/RSXDrawCommands.h"
+#include "uwp_rsx_sampler.h"
 #include "Core/RSXDriverState.h"
 #include "Core/RSXFrameBuffer.h"
 #include "Core/RSXContext.h"

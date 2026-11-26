@@ -4,6 +4,7 @@
 #ifdef _WIN32
 #include "Utilities/File.h"
 #include "util/dyn_lib.hpp"
+#include "util/logs.hpp"
 #include "Utilities/lockless.h"
 #include <Windows.h>
 #include <span>
@@ -85,7 +86,110 @@ namespace utils
 	constexpr int c_mfd_huge_2mb = 0;
 #endif
 
-#ifdef _WIN32
+#if defined(_WIN32) && defined(RPCS3_UWP)
+	LOG_CHANNEL(uwp_mem_log, "UWPMEM");
+
+	// UWP apps may only create executable memory through the *FromApp APIs (with the
+	// codeGeneration capability). Executable views of a file mapping are refused (tested:
+	// ERROR_INVALID_PARAMETER), so map them writable first and then change protection.
+	namespace uwp_mem
+	{
+		constexpr DWORD exec_mask = PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY;
+
+		inline PVOID virtual_alloc(PVOID addr, SIZE_T size, DWORD type, DWORD prot)
+		{
+			if (!(prot & exec_mask))
+				return ::VirtualAllocFromApp(addr, size, type, prot);
+
+			PVOID ret = ::VirtualAllocFromApp(addr, size, type, PAGE_READWRITE);
+			ULONG old;
+			if (ret && (type & MEM_COMMIT) && !::VirtualProtectFromApp(ret, size, prot, &old))
+			{
+				// JIT code (asmjit, LLVM) can't run without this; say so before the caller's ensure() fails.
+				const DWORD err = ::GetLastError();
+				uwp_mem_log.error("VirtualProtectFromApp(%p, 0x%x, 0x%x) for JIT memory failed (%u)", ret, size, prot, err);
+				::SetLastError(err);
+				return nullptr;
+			}
+			return ret;
+		}
+
+		inline BOOL virtual_protect(PVOID addr, SIZE_T size, DWORD prot, PDWORD old)
+		{
+			return ::VirtualProtectFromApp(addr, size, prot, reinterpret_cast<PULONG>(old));
+		}
+
+		inline HANDLE create_file_mapping(HANDLE file, LPSECURITY_ATTRIBUTES sa, DWORD prot, DWORD size_hi, DWORD size_lo, LPCWSTR name)
+		{
+			return ::CreateFileMappingFromApp(file, sa, prot, (ULONG64{size_hi} << 32) | size_lo, name);
+		}
+
+		inline PVOID map_view_3(HANDLE h, HANDLE process, PVOID base, ULONG64 off, SIZE_T size, ULONG type, ULONG prot, MEM_EXTENDED_PARAMETER* params, ULONG count)
+		{
+			// UWP can't map views as executable directly: map them as data, then change the protection.
+			const ULONG data_prot = !(prot & exec_mask) ? prot : (prot == PAGE_EXECUTE_WRITECOPY ? PAGE_WRITECOPY : PAGE_READWRITE);
+			PVOID ret = ::MapViewOfFile3FromApp(h, process, base, off, size, type, data_prot, params, count);
+
+			if (!ret && data_prot == PAGE_WRITECOPY)
+			{
+				// Copy-on-write views of large sparse files may be refused; fall back to a shared view.
+				const DWORD err = ::GetLastError();
+				ret = ::MapViewOfFile3FromApp(h, process, base, off, size, type, PAGE_READWRITE, params, count);
+				uwp_mem_log.warning("copy-on-write view at %p (0x%x bytes) failed (%u), shared view: %p", base, size, err, ret);
+			}
+
+			if (!ret)
+			{
+				const DWORD err = ::GetLastError();
+				uwp_mem_log.error("MapViewOfFile3FromApp(base=%p, off=0x%x, size=0x%x, type=0x%x, prot=0x%x) failed (%u)",
+					base, off, size, type, data_prot, err);
+				::SetLastError(err);
+				return nullptr;
+			}
+
+			ULONG old;
+			if (data_prot != prot && !::VirtualProtectFromApp(ret, size, prot, &old))
+			{
+				const DWORD err = ::GetLastError();
+				uwp_mem_log.error("VirtualProtectFromApp(%p, 0x%x, 0x%x) on a view failed (%u)", ret, size, prot, err);
+				::UnmapViewOfFile2(process, ret, (type & MEM_REPLACE_PLACEHOLDER) ? MEM_PRESERVE_PLACEHOLDER : 0);
+				::SetLastError(err);
+				return nullptr;
+			}
+			return ret;
+		}
+
+		inline PVOID map_view_ex(HANDLE h, DWORD access, DWORD off_hi, DWORD off_lo, SIZE_T size, PVOID base)
+		{
+			// Same access-to-protection rules as kernelbase's MapViewOfFileEx.
+			const bool exec = access & FILE_MAP_EXECUTE;
+			ULONG prot;
+			if (access & FILE_MAP_COPY)
+				prot = exec ? PAGE_EXECUTE_WRITECOPY : PAGE_WRITECOPY;
+			else if (access & FILE_MAP_WRITE)
+				prot = exec ? PAGE_EXECUTE_READWRITE : PAGE_READWRITE;
+			else if (access & FILE_MAP_READ)
+				prot = exec ? PAGE_EXECUTE_READ : PAGE_READONLY;
+			else
+				prot = PAGE_NOACCESS;
+			return map_view_3(h, ::GetCurrentProcess(), base, (ULONG64{off_hi} << 32) | off_lo, size, 0, prot, nullptr, 0);
+		}
+	}
+
+#define VirtualAlloc utils::uwp_mem::virtual_alloc
+#define VirtualProtect utils::uwp_mem::virtual_protect
+#define CreateFileMappingW utils::uwp_mem::create_file_mapping
+#define MapViewOfFileEx utils::uwp_mem::map_view_ex
+
+	inline const auto VirtualAlloc2 = &::VirtualAlloc2FromApp;
+	inline const auto MapViewOfFile3 = &uwp_mem::map_view_3;
+	inline const auto UnmapViewOfFile2 = &::UnmapViewOfFile2;
+
+	bool has_win10_memory_mapping_api()
+	{
+		return true;
+	}
+#elif defined(_WIN32)
 	DYNAMIC_IMPORT("KernelBase.dll", VirtualAlloc2, PVOID(HANDLE Process, PVOID Base, SIZE_T Size, ULONG AllocType, ULONG Prot, MEM_EXTENDED_PARAMETER*, ULONG));
 	DYNAMIC_IMPORT("KernelBase.dll", MapViewOfFile3, PVOID(HANDLE Handle, HANDLE Process, PVOID Base, ULONG64 Off, SIZE_T ViewSize, ULONG AllocType, ULONG Prot, MEM_EXTENDED_PARAMETER*, ULONG));
 	DYNAMIC_IMPORT("KernelBase.dll", UnmapViewOfFile2, BOOL(HANDLE Process, PVOID BaseAddress, ULONG UnmapFlags));
@@ -94,6 +198,8 @@ namespace utils
 	{
 		return VirtualAlloc2 && MapViewOfFile3 && UnmapViewOfFile2;
 	}
+#endif
+#ifdef _WIN32
 
 	struct map_info_t
 	{
@@ -421,6 +527,10 @@ namespace utils
 #endif
 	}
 
+#if defined(_WIN32) && defined(RPCS3_UWP)
+	static bool memory_protect_lazy(void* pointer, usz size, protection prot, bool keep_reserved);
+#endif
+
 	void memory_protect(void* pointer, usz size, protection prot)
 	{
 		if (!size)
@@ -435,6 +545,14 @@ namespace utils
 		{
 			return;
 		}
+
+#ifdef RPCS3_UWP
+		// Pages of lazily committed memory can't be protected before they are committed.
+		if (memory_protect_lazy(pointer, size, prot, false))
+		{
+			return;
+		}
+#endif
 
 		for (u64 addr = reinterpret_cast<u64>(pointer), end = addr + size; addr < end;)
 		{
@@ -486,6 +604,192 @@ namespace utils
 #endif
 	}
 
+#if defined(_WIN32) && defined(RPCS3_UWP)
+	// Number of live lazily committed shm objects (memory_commit_lazy has nothing to do without them).
+	static atomic_t<u32> s_lazy_shm_count{0};
+
+	shm::shm(u64 size, lazy_commit_t, u32 flags)
+		: m_flags(flags)
+		, m_size(utils::align(size, 0x10000))
+	{
+		const ULARGE_INTEGER max_size{ .QuadPart = m_size };
+		m_handle = ::CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE | SEC_RESERVE, max_size.HighPart, max_size.LowPart, nullptr);
+		if (!m_handle)
+		{
+			uwp_mem_log.error("CreateFileMappingFromApp(0x%x bytes, SEC_RESERVE) failed (%u), committing in full", m_size, ::GetLastError());
+			m_handle = ensure(::CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, max_size.HighPart, max_size.LowPart, nullptr));
+			return;
+		}
+
+		m_lazy = true;
+		s_lazy_shm_count++;
+		if (m_size >= 0x100'0000)
+		{
+			uwp_mem_log.notice("Lazily committed shm: %u MB (flags 0x%x)", m_size >> 20, flags);
+		}
+	}
+
+	bool memory_commit_lazy(const void* pointer, usz size)
+	{
+		if (!s_lazy_shm_count || !size)
+		{
+			return false;
+		}
+
+		bool found = false;
+
+		for (u64 addr = reinterpret_cast<u64>(pointer) & -0x1000, end = reinterpret_cast<u64>(pointer) + size; addr < end;)
+		{
+			::MEMORY_BASIC_INFORMATION mem{};
+			if (!::VirtualQuery(reinterpret_cast<void*>(addr), &mem, sizeof(mem)))
+			{
+				break;
+			}
+
+			const u64 region_end = reinterpret_cast<u64>(mem.BaseAddress) + mem.RegionSize;
+
+			// Uncommitted pages of a mapped view only exist in SEC_RESERVE sections, which only
+			// shm::lazy_commit creates.
+			if (mem.State == MEM_RESERVE && mem.Type == MEM_MAPPED)
+			{
+				found = true;
+
+				// Commit whole 64 KB granules around the range (fewer faults), within this view.
+				const u64 lo = std::max<u64>(addr & -0x10000, reinterpret_cast<u64>(mem.AllocationBase));
+				const u64 hi = std::min<u64>(utils::align<u64>(std::min(end, region_end), 0x10000), region_end);
+
+				if (!::VirtualAllocFromApp(reinterpret_cast<void*>(lo), hi - lo, MEM_COMMIT, PAGE_READWRITE) &&
+					!::VirtualAllocFromApp(reinterpret_cast<void*>(addr), std::min(end, region_end) - addr, MEM_COMMIT, PAGE_READWRITE))
+				{
+					uwp_mem_log.error("Committing lazy shm pages at 0x%x (0x%x bytes) failed (%u)", addr, std::min(end, region_end) - addr, ::GetLastError());
+					return false;
+				}
+
+				// A commit that leaves the page uncommitted would make the faulting access retry forever.
+				::MEMORY_BASIC_INFORMATION after{};
+				if (!::VirtualQuery(reinterpret_cast<void*>(addr), &after, sizeof(after)) || after.State != MEM_COMMIT)
+				{
+					uwp_mem_log.error("Lazy shm page at 0x%x still not committed (state=0x%x, protect=0x%x)", addr, after.State, after.Protect);
+					return false;
+				}
+
+				// Progress log every 16 MB committed.
+				static atomic_t<u64> s_committed{0};
+				const u64 before = s_committed.fetch_add(hi - lo);
+				if ((before >> 24) != ((before + hi - lo) >> 24))
+					uwp_mem_log.notice("Lazy shm: 0x%x bytes committed so far", before + hi - lo);
+			}
+
+			addr = region_end;
+		}
+
+		return found;
+	}
+
+	// memory_protect for a range with lazily committed pages: pages nobody touched yet stay
+	// reserved when they become read-write (the fault handler commits them read-write), and
+	// when they become inaccessible because they are freed (keep_reserved); other protections
+	// commit them first (an inaccessible page must fault into RSX's handlers, not get committed).
+	// False if the range has no such pages.
+	static bool memory_protect_lazy(void* pointer, usz size, protection prot, bool keep_reserved)
+	{
+		if (!s_lazy_shm_count)
+		{
+			return false;
+		}
+
+		bool found = false;
+		DWORD old;
+
+		for (u64 addr = reinterpret_cast<u64>(pointer), end = addr + size; addr < end;)
+		{
+			::MEMORY_BASIC_INFORMATION mem{};
+			if (!::VirtualQuery(reinterpret_cast<void*>(addr), &mem, sizeof(mem)))
+			{
+				return false;
+			}
+
+			const u64 part_end = std::min<u64>(end, reinterpret_cast<u64>(mem.BaseAddress) + mem.RegionSize);
+			const auto part = reinterpret_cast<void*>(addr);
+
+			if (mem.State == MEM_RESERVE && mem.Type == MEM_MAPPED)
+			{
+				found = true;
+
+				if (prot != protection::rw && !(prot == protection::no && keep_reserved) &&
+					(!::VirtualAllocFromApp(part, part_end - addr, MEM_COMMIT, PAGE_READWRITE) || !::VirtualProtect(part, part_end - addr, +prot, &old)))
+				{
+					return false;
+				}
+			}
+			else if (!::VirtualProtect(part, part_end - addr, +prot, &old))
+			{
+				return false;
+			}
+
+			addr = part_end;
+		}
+
+		return found;
+	}
+
+	void memory_protect_freed(void* pointer, usz size)
+	{
+		if (!memory_protect_lazy(pointer, size, protection::no, true))
+		{
+			memory_protect(pointer, size, protection::no);
+		}
+	}
+
+	void memory_zero(void* pointer, usz size)
+	{
+		if (!s_lazy_shm_count)
+		{
+			std::memset(pointer, 0, size);
+			return;
+		}
+
+		for (u64 addr = reinterpret_cast<u64>(pointer), end = addr + size; addr < end;)
+		{
+			::MEMORY_BASIC_INFORMATION mem{};
+			if (!::VirtualQuery(reinterpret_cast<void*>(addr), &mem, sizeof(mem)))
+			{
+				std::memset(reinterpret_cast<void*>(addr), 0, end - addr);
+				return;
+			}
+
+			const u64 part_end = std::min<u64>(end, reinterpret_cast<u64>(mem.BaseAddress) + mem.RegionSize);
+
+			if (mem.State == MEM_COMMIT)
+			{
+				std::memset(reinterpret_cast<void*>(addr), 0, part_end - addr);
+			}
+
+			addr = part_end;
+		}
+	}
+#else
+	shm::shm(u64 size, lazy_commit_t, u32 flags)
+		: shm(size, flags)
+	{
+	}
+
+	bool memory_commit_lazy(const void*, usz)
+	{
+		return false;
+	}
+
+	void memory_protect_freed(void* pointer, usz size)
+	{
+		memory_protect(pointer, size, protection::no);
+	}
+
+	void memory_zero(void* pointer, usz size)
+	{
+		std::memset(pointer, 0, size);
+	}
+#endif
+
 	shm::shm(u64 size, u32 flags)
 		: m_flags(flags)
 		, m_size(utils::align(size, 0x10000))
@@ -493,6 +797,12 @@ namespace utils
 #ifdef _WIN32
 		const ULARGE_INTEGER max_size{ .QuadPart = m_size };
 		m_handle = ensure(::CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_EXECUTE_READWRITE, max_size.HighPart, max_size.LowPart, nullptr));
+#ifdef RPCS3_UWP
+		if (m_size >= 0x100'0000)
+		{
+			uwp_mem_log.warning("Fully committed shm: %u MB (flags 0x%x)", m_size >> 20, flags);
+		}
+#endif
 #elif defined(__linux__) || defined(__FreeBSD__)
 		m_file = -1;
 
@@ -533,7 +843,21 @@ namespace utils
 	shm::shm(u64 size, const std::string& storage)
 		: m_size(utils::align(size, 0x10000))
 	{
-#ifdef _WIN32
+#if defined(_WIN32) && defined(RPCS3_UWP)
+		// Sparse temp files can't be mapped from a UWP app (ERROR_INVALID_PARAMETER), so use
+		// page-file backed memory. It is committed up front, which is fine for these blocks.
+		static_cast<void>(storage);
+		const ULARGE_INTEGER max_size{ .QuadPart = m_size };
+		m_handle = ::CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, max_size.HighPart, max_size.LowPart, nullptr);
+		if (!m_handle)
+		{
+			uwp_mem_log.fatal("CreateFileMappingFromApp(0x%x bytes) failed (%u)", m_size, ::GetLastError());
+		}
+		else if (m_size >= 0x100'0000)
+		{
+			uwp_mem_log.warning("Fully committed shm: %u MB (%s)", m_size >> 20, storage);
+		}
+#elif defined(_WIN32)
 		fs::file f;
 
 		auto open_with_cleanup = [](fs::file& f, const std::string& path)
@@ -807,6 +1131,10 @@ namespace utils
 
 #ifdef _WIN32
 		::CloseHandle(m_handle);
+#if defined(RPCS3_UWP)
+		if (m_lazy)
+			s_lazy_shm_count--;
+#endif
 #else
 		::close(m_file);
 #endif
@@ -954,6 +1282,14 @@ namespace utils
 				if (prot != protection::rw && prot != protection::wx)
 				{
 					DWORD old;
+#ifdef RPCS3_UWP
+					// Lazily committed views have no committed pages to protect yet (and the fault handler
+					// only commits pages of allocated readable guest memory).
+					if (m_lazy && memory_protect_lazy(target, m_size, prot, true))
+					{
+					}
+					else
+#endif
 					if (!::VirtualProtect(target, m_size, +prot, &old))
 					{
 						UnmapViewOfFile2(GetCurrentProcess(), target, MEM_PRESERVE_PLACEHOLDER);
@@ -1043,6 +1379,10 @@ namespace utils
 		const auto target = reinterpret_cast<u8*>(reinterpret_cast<u64>(ptr) & -0x10000);
 
 #ifdef _WIN32
+		// Free (reserved or placeholder) neighbours only. The uncommitted pages of a lazily committed
+		// view next to this one are MEM_RESERVE too, but they belong to that view (MEM_MAPPED).
+		const auto is_free = [](const ::MEMORY_BASIC_INFORMATION& m) { return m.State == MEM_RESERVE && m.Type != MEM_MAPPED; };
+
 		if (is_memory_mappping_memory(ptr))
 		{
 			ensure(UnmapViewOfFile2(GetCurrentProcess(), target, MEM_PRESERVE_PLACEHOLDER));
@@ -1050,8 +1390,8 @@ namespace utils
 			::MEMORY_BASIC_INFORMATION mem{}, mem2{};
 			ensure(::VirtualQuery(target - 1, &mem, sizeof(mem)) && ::VirtualQuery(target + m_size, &mem2, sizeof(mem2)));
 
-			const auto size1 = mem.State == MEM_RESERVE ? target - static_cast<u8*>(mem.AllocationBase) : 0;
-			const auto size2 =  mem2.State == MEM_RESERVE ? mem2.RegionSize : 0;
+			const auto size1 = is_free(mem) ? target - static_cast<u8*>(mem.AllocationBase) : 0;
+			const auto size2 =  is_free(mem2) ? mem2.RegionSize : 0;
 
 			if (!size1 && !size2)
 			{
@@ -1070,20 +1410,20 @@ namespace utils
 			return;
 		}
 
-		if (mem.State == MEM_RESERVE && !::VirtualFree(mem.AllocationBase, 0, MEM_RELEASE))
+		if (is_free(mem) && !::VirtualFree(mem.AllocationBase, 0, MEM_RELEASE))
 		{
 			return;
 		}
 
-		if (mem2.State == MEM_RESERVE && !::VirtualFree(mem2.AllocationBase, 0, MEM_RELEASE))
+		if (is_free(mem2) && !::VirtualFree(mem2.AllocationBase, 0, MEM_RELEASE))
 		{
 			return;
 		}
 
-		const auto size1 = mem.State == MEM_RESERVE ? target - static_cast<u8*>(mem.AllocationBase) : 0;
-		const auto size2 = mem2.State == MEM_RESERVE ? mem2.RegionSize : 0;
+		const auto size1 = is_free(mem) ? target - static_cast<u8*>(mem.AllocationBase) : 0;
+		const auto size2 = is_free(mem2) ? mem2.RegionSize : 0;
 
-		if (!::VirtualAlloc(mem.State == MEM_RESERVE ? mem.AllocationBase : target, m_size + size1 + size2, MEM_RESERVE, PAGE_NOACCESS))
+		if (!::VirtualAlloc(is_free(mem) ? mem.AllocationBase : target, m_size + size1 + size2, MEM_RESERVE, PAGE_NOACCESS))
 		{
 			return;
 		}

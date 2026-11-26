@@ -276,6 +276,7 @@ namespace vk
 			return VK_NULL_HANDLE;
 		}
 
+		rsx_log.error("Memory allocation failed: error=%d size=0x%llx align=0x%llx pool=%d", static_cast<int>(error_code), request.size, request.alignment, static_cast<int>(request.pool));
 		die_with_error(error_code);
 		fmt::throw_exception("Unreachable! Error_code=0x%x", static_cast<u32>(error_code));
 	}
@@ -347,6 +348,26 @@ namespace vk
 		return max_usage;
 	}
 
+	std::string mem_allocator_vma::get_heap_summary()
+	{
+		std::array<VmaBudget, VK_MAX_MEMORY_HEAPS> budgets{};
+		vmaGetHeapBudgets(m_allocator, budgets.data());
+
+		std::string result;
+		for (u32 i = 0; i < budgets.size(); i++)
+		{
+			const auto& b = budgets[i];
+			if (!b.budget && !b.statistics.blockBytes)
+			{
+				continue;
+			}
+
+			fmt::append(result, "%sheap %u: blocks %llu MB, used %llu MB, budget %llu MB", result.empty() ? "" : "; ", i,
+				b.statistics.blockBytes >> 20, b.statistics.allocationBytes >> 20, b.budget >> 20);
+		}
+		return result;
+	}
+
 	void mem_allocator_vma::set_safest_allocation_flags()
 	{
 		m_allocation_flags = VMA_ALLOCATION_CREATE_STRATEGY_BEST_FIT_BIT;
@@ -412,6 +433,7 @@ namespace vk
 			return VK_NULL_HANDLE;
 		}
 
+		rsx_log.error("Memory allocation failed: error=%d size=0x%llx align=0x%llx pool=%d", static_cast<int>(error_code), request.size, request.alignment, static_cast<int>(request.pool));
 		die_with_error(error_code);
 		fmt::throw_exception("Unreachable! Error_code=0x%x", static_cast<u32>(error_code));
 	}

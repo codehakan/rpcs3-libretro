@@ -5,7 +5,7 @@
 #include "Emu/RSX/RSXThread.h"
 #include "Emu/RSX/Null/NullGSRender.h"
 
-#ifndef __APPLE__
+#if !defined(__APPLE__) && !defined(RPCS3_UWP)
 #include "Emu/RSX/GL/GLGSRender.h"
 #endif
 
@@ -25,7 +25,7 @@ namespace rsx
 		switch (renderer)
 		{
 		case video_renderer::opengl:
-#if !defined(__APPLE__)
+#if !defined(__APPLE__) && !defined(RPCS3_UWP) // the Xbox build has no OpenGL
 			return video_renderer::opengl;
 #else
 			[[fallthrough]];
@@ -46,7 +46,7 @@ namespace rsx
 	{
 		switch (resolve_render_backend_type(renderer))
 		{
-#if !defined(__APPLE__)
+#if !defined(__APPLE__) && !defined(RPCS3_UWP)
 		case video_renderer::opengl:
 			return std::make_unique<GLGSRender>(ctx, display);
 #endif

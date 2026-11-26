@@ -16,6 +16,9 @@
 #include "util/asm.hpp"
 #include "util/video_provider.h"
 
+#ifdef RPCS3_UWP
+u32 g_uwp_pipeline_limit = 512; // LocalState/pipeline_limit (uwp_main.cpp)
+#endif
 #include "Emu/RSX/NV47/HW/context_accessors.define.h"
 
 extern atomic_t<bool> g_user_asked_for_screenshot;
@@ -279,6 +282,9 @@ void VKGSRender::queue_swap_request()
 	// Grab next cb in line and make it usable
 	m_current_command_buffer = m_primary_cb_list.next();
 	m_current_command_buffer->reset();
+#ifdef RPCS3_UWP
+	m_primary_cb_list.trim();
+#endif
 	m_current_command_buffer->begin();
 
 	// Set up new pointers for the next frame
@@ -510,6 +516,9 @@ vk::viewable_image* VKGSRender::get_present_source(/* inout */ vk::present_surfa
 
 bool VKGSRender::present_frame(const rsx::display_flip_info_t& info)
 {
+#ifdef RPCS3_UWP
+	rsx::uwp_rsx_scope uwp_scope(rsx::uwp_phase_flip);
+#endif
 	if (m_device->is_lost())
 	{
 		// A lost device presents nothing. The core replaces the renderer.
@@ -521,6 +530,27 @@ bool VKGSRender::present_frame(const rsx::display_flip_info_t& info)
 		// Native UI flips are requested from the local task. Submit outstanding work first.
 		flush_command_queue(true);
 	}
+
+#ifdef RPCS3_UWP
+	// Every pipeline costs host memory in Dozen/D3D12 (about 1 MB on the Xbox) and RPCS3 never frees them:
+	// evict ones unused for 10 s once more than g_uwp_pipeline_limit exist.
+	static u64 s_evicted_pipelines = 0;
+	if (m_prog_buffer)
+		s_evicted_pipelines += m_prog_buffer->evict_idle_pipelines(g_uwp_pipeline_limit, 10'000'000, m_program, m_prev_program,
+			[](std::unique_ptr<vk::glsl::program>& prog) { vk::get_gc()->dispose(prog); });
+
+	// Video memory by use every 10 s (it comes out of the app's 5 GB on the Xbox).
+	// The context resources do not exist yet while the shader cache loads (its progress dialog flips during on_init).
+	if (static u64 s_last_mem_log = 0; res() && get_system_time() - s_last_mem_log >= 10'000'000)
+	{
+		s_last_mem_log = get_system_time();
+		const auto resources = res();
+		rsx_log.notice("UWP VRAM: %s | pools MB: %s | texture cache %llu MB (%u unreleased), surface cache %llu MB | %s | %llu pipelines (%llu evicted)",
+			vk::get_current_mem_allocator()->get_heap_summary(), vk::vmm_get_usage_summary(),
+			resources->texture_cache.get_texture_memory_in_use() >> 20, resources->texture_cache.get_unreleased_textures_count(), resources->surface_cache.m_active_memory_used >> 20,
+			vk::get_descriptor_pool_stats(), m_prog_buffer ? m_prog_buffer->pipeline_count() : 0, s_evicted_pipelines);
+	}
+#endif
 
 	// Check swapchain condition/status
 	if (!m_swapchain->supports_automatic_wm_reports())
@@ -1270,6 +1300,10 @@ bool VKGSRender::present_frame(const rsx::display_flip_info_t& info)
 
 void VKGSRender::post_present()
 {
+#ifdef RPCS3_UWP
+	uwp_trim_texture_cache();
+#endif
+
 	// Data sync
 	const rsx::surface_scaling_config_t active_res_scaling_config =
 	{

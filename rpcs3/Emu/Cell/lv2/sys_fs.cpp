@@ -151,7 +151,15 @@ bool has_fs_write_rights(std::string_view vpath)
 	const bool has_root_perm = g_ps3_process_info.has_root_perm();
 
 	const auto parent_dir = fs::get_parent_dir_view(vpath);
-	const auto [dev_root, trail] = lv2_fs_object::get_path_root_and_trail(parent_dir);
+	auto [dev_root, trail] = lv2_fs_object::get_path_root_and_trail(parent_dir);
+
+	if (dev_root.empty())
+	{
+		// A device opened as a whole has the root as its parent: VSH mounts a simplefs image on "/dev_hdd1" and opens
+		// "/dev_hdd1" itself read-write to check it. Judged by the root it was read-only, and the write that followed
+		// was a fatal "Access is denied" (XMB, ScePafJob)
+		std::tie(dev_root, trail) = lv2_fs_object::get_path_root_and_trail(vpath);
+	}
 
 	// This is not exhaustive, PS3 has a unix filesystem with rights for each directory and files
 	// This is mostly meant to protect against games doing insane things (ie NPUB30003 => NPUB30008)
@@ -3337,6 +3345,11 @@ error_code sys_fs_truncate(ppu_thread& ppu, vm::cptr<char> path, u64 size)
 	{
 		switch (auto error = fs::g_tls_error)
 		{
+		case fs::error::nospace:
+		{
+			// Host drive full: tell the game, like a full PS3 drive, instead of killing the thread.
+			return {sys_fs.error, CELL_ENOSPC, path};
+		}
 		case fs::error::notdir:
 		{
 			return { CELL_ENOTDIR, path};
@@ -3399,6 +3412,11 @@ error_code sys_fs_ftruncate(ppu_thread& ppu, u32 fd, u64 size)
 	{
 		switch (auto error = fs::g_tls_error)
 		{
+		case fs::error::nospace:
+		{
+			sys_fs.error("sys_fs_ftruncate(fd=%d, size=0x%llx): host drive full", fd, size);
+			return CELL_ENOSPC;
+		}
 		case fs::error::ok:
 		default:
 		{
@@ -3864,6 +3882,14 @@ error_code sys_fs_mount(ppu_thread& ppu, vm::cptr<char> dev_name, vm::cptr<char>
 
 	if (vfs_path.empty())
 		return {CELL_ENOTSUP, device_name};
+
+	// vsh mounts /dev_flash2 itself on real hardware and retries six times, 100 ms apart, when
+	// that fails. RPCS3 maps it up front, so report the mount as done instead of EEXIST.
+	if (path_sv == "/dev_flash2"sv && device_name == "CELL_FS_IOS:BUILTIN_FLASH"sv && !vfs::get(path_sv).empty())
+	{
+		sys_fs.notice("sys_fs_mount(): /dev_flash2 is already mapped");
+		return CELL_OK;
+	}
 
 	if (root_name.empty() || !vfs::get(path_sv).empty())
 		return {CELL_EEXIST, path_sv};

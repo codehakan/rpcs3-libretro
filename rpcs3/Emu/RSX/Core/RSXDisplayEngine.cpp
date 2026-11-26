@@ -4,6 +4,9 @@
 #include "RSXPowerMgmt.h"
 
 #include "Emu/RSX/RSXThread.h"
+#ifdef RPCS3_UWP
+#include "Emu/RSX/uwp_rsx_sampler.h"
+#endif
 #include "Emu/Cell/PPUThread.h"
 #include "Emu/Cell/lv2/sys_rsx.h"
 #include "Emu/Cell/lv2/sys_sync.h"
@@ -164,6 +167,9 @@ namespace rsx
 				if (target_rsx_flip_time > time + 1000)
 				{
 					const auto delay_us = target_rsx_flip_time - time;
+#ifdef RPCS3_UWP
+					uwp_rsx_scope uwp_scope(uwp_phase_frame_limit);
+#endif
 					lv2_obj::wait_timeout(delay_us, nullptr, false);
 					m_pump->performance_counters.idle_time += delay_us;
 				}

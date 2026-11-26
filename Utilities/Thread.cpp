@@ -2345,6 +2345,17 @@ static LONG exception_handler(PEXCEPTION_POINTERS pExp) noexcept
 	const bool is_writing = pExp->ExceptionRecord->ExceptionInformation[0] == 1;
 	const bool is_executing = pExp->ExceptionRecord->ExceptionInformation[0] == 8;
 
+#ifdef RPCS3_UWP
+	// First touch of a lazily committed page (sys_vm memory on UWP): commit it and retry.
+	// Not for guest pages that aren't allocated: those must still fault as on a PS3.
+	if (pExp->ExceptionRecord->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && !is_executing &&
+		(static_cast<usz>(ptr - vm::g_base_addr) >= 0x1'0000'0000 || vm::check_addr(static_cast<u32>(ptr - vm::g_base_addr))) &&
+		utils::memory_commit_lazy(ptr, 1))
+	{
+		return EXCEPTION_CONTINUE_EXECUTION;
+	}
+#endif
+
 	if (pExp->ExceptionRecord->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && !is_executing)
 	{
 		u32 addr = 0;
@@ -3518,6 +3529,35 @@ u64 thread_base::get_cycles()
 	{
 		return m_cycles;
 	}
+}
+
+u64 thread_base::get_cpu_time_us() const
+{
+	const u64 handle = m_thread;
+
+#ifdef _WIN32
+	FILETIME ctime, etime, ktime, utime;
+	if (GetThreadTimes(reinterpret_cast<HANDLE>(handle), &ctime, &etime, &ktime, &utime))
+	{
+		return ((ktime.dwLowDateTime | static_cast<u64>(ktime.dwHighDateTime) << 32) + (utime.dwLowDateTime | static_cast<u64>(utime.dwHighDateTime) << 32)) / 10;
+	}
+#elif !defined(__APPLE__)
+	clockid_t _clock;
+	struct timespec thread_time;
+#ifdef ANDROID
+	pthread_t thread_id = handle;
+#else
+	pthread_t thread_id = reinterpret_cast<pthread_t>(handle);
+#endif
+	if (!pthread_getcpuclockid(thread_id, &_clock) && !clock_gettime(_clock, &thread_time))
+	{
+		return static_cast<u64>(thread_time.tv_sec) * 1'000'000 + thread_time.tv_nsec / 1000;
+	}
+#else
+	static_cast<void>(handle);
+#endif
+
+	return 0;
 }
 
 void thread_base::push(shared_ptr<thread_future> task)
