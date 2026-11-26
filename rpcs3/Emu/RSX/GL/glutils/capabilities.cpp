@@ -96,6 +96,10 @@ namespace gl
 
 		CHECK_EXTENSION_SUPPORT(ARB_shader_storage_buffer_object);
 
+		CHECK_EXTENSION_SUPPORT(ARB_framebuffer_no_attachments);
+
+		CHECK_EXTENSION_SUPPORT(ARB_robustness);
+
 #undef CHECK_EXTENSION_SUPPORT
 
 		// Ask the version as well as the list, because the list is not the

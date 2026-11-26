@@ -516,7 +516,7 @@ namespace gl
 				sdf_config.transform(static_cast<areaf>(viewport).flipped_vertical(), {ui_scale.x, ui_scale.y});
 
 				program_handle.uniforms["sdf_params"] = color4f(sdf_config.hx, sdf_config.hy, sdf_config.br, sdf_config.bw);
-				program_handle.uniforms["sdf_origin"] = color2f(sdf_config.cx, sdf_config.cy);
+				program_handle.uniforms["sdf_origin"] = color4f(sdf_config.cx, sdf_config.cy, sdf_config.ca, 0.f);
 				program_handle.uniforms["sdf_border_color"] = sdf_config.border_color;
 			}
 
@@ -596,7 +596,8 @@ namespace gl
 			{ "%loc", std::to_string(GL_COMPUTE_BUFFER_SLOT(0)) },
 			{ "%push_block", fmt::format("binding=%d, std140", GL_COMPUTE_BUFFER_SLOT(1)) },
 			{ "%stencil_export_supported", stencil_export_supported ? "1" : "0" },
-			{ "%legacy_format_support", legacy_format_support ? "1" : "0" }
+			{ "%legacy_format_support", legacy_format_support ? "1" : "0" },
+			{ "%emulated_depth_storage", gl::emulate_extended_depth_range() ? "1" : "0" }
 		};
 
 		fs_src = fmt::replace_all(fs_src, repl_list);
@@ -612,13 +613,29 @@ namespace gl
 		const u32 src_offset, const coordu& dst_region,
 		const pixel_buffer_layout& layout)
 	{
-		const u32 bpp = dst->image()->pitch() / dst->image()->width();
+		u32 bpp;
+		switch (dst->image()->get_internal_format())
+		{
+		case gl::texture::internal_format::depth32f:
+			bpp = 2; break; // D16F emulation
+		case gl::texture::internal_format::depth32f_stencil8:
+			bpp = 4; break; // D24S8 emulation
+		default:
+			bpp = dst->image()->pitch() / dst->image()->width();
+			break;
+		}
+
 		const u32 aligned_width = utils::align(dst_region.width * bpp, std::max<int>(layout.alignment, 1)) / bpp;
 		const u32 row_length = layout.row_length ? layout.row_length : aligned_width;
 
 		program_handle.uniforms["src_pitch"] = row_length;
 		program_handle.uniforms["swap_bytes"] = layout.swap_bytes;
 		program_handle.uniforms["format"] = static_cast<GLenum>(dst->image()->get_internal_format());
+
+		if (gl::emulate_extended_depth_range())
+		{
+			program_handle.uniforms["depth_float"] = (dst->image()->format_class() & RSX_FORMAT_CLASS_DEPTH_FLOAT_MASK) ? 1u : 0u;
+		}
 		src->bind_range(gl::buffer::target::ssbo, GL_COMPUTE_BUFFER_SLOT(0), src_offset, row_length * bpp * dst_region.height);
 
 		cmd->stencil_mask(0xFF);

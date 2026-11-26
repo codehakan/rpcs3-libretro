@@ -43,6 +43,9 @@ public:
 
 	void Init();
 
+	// Re-attach input to new window in case the game window was replaced.
+	void set_target_window(void* window);
+
 protected:
 	void InitLddPad(u32 handle, const u32* port_status);
 
