@@ -6,6 +6,11 @@ set(CMAKE_C_COMPILER ${CMAKE_CURRENT_LIST_DIR}/zig-cc)
 set(CMAKE_CXX_COMPILER ${CMAKE_CURRENT_LIST_DIR}/zig-c++)
 set(CMAKE_AR ${CMAKE_CURRENT_LIST_DIR}/zig-ar)
 set(CMAKE_RANLIB ${CMAKE_CURRENT_LIST_DIR}/zig-ranlib)
+# LTO (INTERPROCEDURAL_OPTIMIZATION) archives with the compiler's ar, which CMake cannot find for zig
+set(CMAKE_C_COMPILER_AR ${CMAKE_CURRENT_LIST_DIR}/zig-ar)
+set(CMAKE_CXX_COMPILER_AR ${CMAKE_CURRENT_LIST_DIR}/zig-ar)
+set(CMAKE_C_COMPILER_RANLIB ${CMAKE_CURRENT_LIST_DIR}/zig-ranlib)
+set(CMAKE_CXX_COMPILER_RANLIB ${CMAKE_CURRENT_LIST_DIR}/zig-ranlib)
 find_program(CMAKE_RC_COMPILER NAMES llvm-windres llvm-windres-18 llvm-windres-19 llvm-windres-20)
 execute_process(COMMAND python3 -c "import ziglang, os; print(os.path.dirname(ziglang.__file__))"
     OUTPUT_VARIABLE ZIG_DIR OUTPUT_STRIP_TRAILING_WHITESPACE)

@@ -989,7 +989,14 @@ static void libretro_apply_core_options()
 
     // Immediate: the readback path is only the fallback without the
     // frontend's Vulkan device now, and no longer offered as an option.
+#ifdef RPCS3_UWP
+    // Except on the Xbox, where it is the only path (no frontend Vulkan device): waiting for the GPU
+    // (Mesa Dozen over D3D12) to go idle in every flip left the RSX thread idle a third of the time.
+    // Hand the frame over once the GPU has finished it instead, up to a frame later.
+    g_libretro_deferred_readback = true;
+#else
     g_libretro_deferred_readback = false;
+#endif
 
     // Driver Wake-Up Delay
     std::string driver_delay = get_option_value("rpcs3_driver_wakeup_delay", "0");
