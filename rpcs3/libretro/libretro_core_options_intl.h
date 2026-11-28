@@ -700,8 +700,8 @@ struct retro_core_option_v2_definition option_defs_ar[] = {
         "rpcs3_use_rebar", RPCS3_USE_REBAR_LABEL_AR, NULL,
         RPCS3_USE_REBAR_INFO_0_AR,
         NULL, "gpu",
-        { {"enabled", NULL}, {"disabled", NULL}, {NULL, NULL} },
-        "enabled"
+        { {"disabled", NULL}, {"enabled", NULL}, {NULL, NULL} },
+        "disabled"
     },
     {
         "rpcs3_write_depth_buffers", RPCS3_WRITE_DEPTH_BUFFERS_LABEL_AR, NULL,
@@ -1790,8 +1790,8 @@ struct retro_core_option_v2_definition option_defs_ast[] = {
         "rpcs3_use_rebar", RPCS3_USE_REBAR_LABEL_AST, NULL,
         RPCS3_USE_REBAR_INFO_0_AST,
         NULL, "gpu",
-        { {"enabled", NULL}, {"disabled", NULL}, {NULL, NULL} },
-        "enabled"
+        { {"disabled", NULL}, {"enabled", NULL}, {NULL, NULL} },
+        "disabled"
     },
     {
         "rpcs3_write_depth_buffers", RPCS3_WRITE_DEPTH_BUFFERS_LABEL_AST, NULL,
@@ -2880,8 +2880,8 @@ struct retro_core_option_v2_definition option_defs_be[] = {
         "rpcs3_use_rebar", RPCS3_USE_REBAR_LABEL_BE, NULL,
         RPCS3_USE_REBAR_INFO_0_BE,
         NULL, "gpu",
-        { {"enabled", NULL}, {"disabled", NULL}, {NULL, NULL} },
-        "enabled"
+        { {"disabled", NULL}, {"enabled", NULL}, {NULL, NULL} },
+        "disabled"
     },
     {
         "rpcs3_write_depth_buffers", RPCS3_WRITE_DEPTH_BUFFERS_LABEL_BE, NULL,
@@ -3970,8 +3970,8 @@ struct retro_core_option_v2_definition option_defs_bg[] = {
         "rpcs3_use_rebar", RPCS3_USE_REBAR_LABEL_BG, NULL,
         RPCS3_USE_REBAR_INFO_0_BG,
         NULL, "gpu",
-        { {"enabled", NULL}, {"disabled", NULL}, {NULL, NULL} },
-        "enabled"
+        { {"disabled", NULL}, {"enabled", NULL}, {NULL, NULL} },
+        "disabled"
     },
     {
         "rpcs3_write_depth_buffers", RPCS3_WRITE_DEPTH_BUFFERS_LABEL_BG, NULL,
@@ -5060,8 +5060,8 @@ struct retro_core_option_v2_definition option_defs_ca[] = {
         "rpcs3_use_rebar", RPCS3_USE_REBAR_LABEL_CA, NULL,
         RPCS3_USE_REBAR_INFO_0_CA,
         NULL, "gpu",
-        { {"enabled", NULL}, {"disabled", NULL}, {NULL, NULL} },
-        "enabled"
+        { {"disabled", NULL}, {"enabled", NULL}, {NULL, NULL} },
+        "disabled"
     },
     {
         "rpcs3_write_depth_buffers", RPCS3_WRITE_DEPTH_BUFFERS_LABEL_CA, NULL,
@@ -6150,8 +6150,8 @@ struct retro_core_option_v2_definition option_defs_chs[] = {
         "rpcs3_use_rebar", RPCS3_USE_REBAR_LABEL_CHS, NULL,
         RPCS3_USE_REBAR_INFO_0_CHS,
         NULL, "gpu",
-        { {"enabled", NULL}, {"disabled", NULL}, {NULL, NULL} },
-        "enabled"
+        { {"disabled", NULL}, {"enabled", NULL}, {NULL, NULL} },
+        "disabled"
     },
     {
         "rpcs3_write_depth_buffers", RPCS3_WRITE_DEPTH_BUFFERS_LABEL_CHS, NULL,
@@ -7240,8 +7240,8 @@ struct retro_core_option_v2_definition option_defs_cht[] = {
         "rpcs3_use_rebar", RPCS3_USE_REBAR_LABEL_CHT, NULL,
         RPCS3_USE_REBAR_INFO_0_CHT,
         NULL, "gpu",
-        { {"enabled", NULL}, {"disabled", NULL}, {NULL, NULL} },
-        "enabled"
+        { {"disabled", NULL}, {"enabled", NULL}, {NULL, NULL} },
+        "disabled"
     },
     {
         "rpcs3_write_depth_buffers", RPCS3_WRITE_DEPTH_BUFFERS_LABEL_CHT, NULL,
@@ -8330,8 +8330,8 @@ struct retro_core_option_v2_definition option_defs_cs[] = {
         "rpcs3_use_rebar", RPCS3_USE_REBAR_LABEL_CS, NULL,
         RPCS3_USE_REBAR_INFO_0_CS,
         NULL, "gpu",
-        { {"enabled", NULL}, {"disabled", NULL}, {NULL, NULL} },
-        "enabled"
+        { {"disabled", NULL}, {"enabled", NULL}, {NULL, NULL} },
+        "disabled"
     },
     {
         "rpcs3_write_depth_buffers", RPCS3_WRITE_DEPTH_BUFFERS_LABEL_CS, NULL,
@@ -9420,8 +9420,8 @@ struct retro_core_option_v2_definition option_defs_cy[] = {
         "rpcs3_use_rebar", RPCS3_USE_REBAR_LABEL_CY, NULL,
         RPCS3_USE_REBAR_INFO_0_CY,
         NULL, "gpu",
-        { {"enabled", NULL}, {"disabled", NULL}, {NULL, NULL} },
-        "enabled"
+        { {"disabled", NULL}, {"enabled", NULL}, {NULL, NULL} },
+        "disabled"
     },
     {
         "rpcs3_write_depth_buffers", RPCS3_WRITE_DEPTH_BUFFERS_LABEL_CY, NULL,
@@ -10510,8 +10510,8 @@ struct retro_core_option_v2_definition option_defs_da[] = {
         "rpcs3_use_rebar", RPCS3_USE_REBAR_LABEL_DA, NULL,
         RPCS3_USE_REBAR_INFO_0_DA,
         NULL, "gpu",
-        { {"enabled", NULL}, {"disabled", NULL}, {NULL, NULL} },
-        "enabled"
+        { {"disabled", NULL}, {"enabled", NULL}, {NULL, NULL} },
+        "disabled"
     },
     {
         "rpcs3_write_depth_buffers", RPCS3_WRITE_DEPTH_BUFFERS_LABEL_DA, NULL,
@@ -11600,8 +11600,8 @@ struct retro_core_option_v2_definition option_defs_de[] = {
         "rpcs3_use_rebar", RPCS3_USE_REBAR_LABEL_DE, NULL,
         RPCS3_USE_REBAR_INFO_0_DE,
         NULL, "gpu",
-        { {"enabled", NULL}, {"disabled", NULL}, {NULL, NULL} },
-        "enabled"
+        { {"disabled", NULL}, {"enabled", NULL}, {NULL, NULL} },
+        "disabled"
     },
     {
         "rpcs3_write_depth_buffers", RPCS3_WRITE_DEPTH_BUFFERS_LABEL_DE, NULL,
@@ -12690,8 +12690,8 @@ struct retro_core_option_v2_definition option_defs_el[] = {
         "rpcs3_use_rebar", RPCS3_USE_REBAR_LABEL_EL, NULL,
         RPCS3_USE_REBAR_INFO_0_EL,
         NULL, "gpu",
-        { {"enabled", NULL}, {"disabled", NULL}, {NULL, NULL} },
-        "enabled"
+        { {"disabled", NULL}, {"enabled", NULL}, {NULL, NULL} },
+        "disabled"
     },
     {
         "rpcs3_write_depth_buffers", RPCS3_WRITE_DEPTH_BUFFERS_LABEL_EL, NULL,
@@ -13780,8 +13780,8 @@ struct retro_core_option_v2_definition option_defs_en[] = {
         "rpcs3_use_rebar", RPCS3_USE_REBAR_LABEL_EN, NULL,
         RPCS3_USE_REBAR_INFO_0_EN,
         NULL, "gpu",
-        { {"enabled", NULL}, {"disabled", NULL}, {NULL, NULL} },
-        "enabled"
+        { {"disabled", NULL}, {"enabled", NULL}, {NULL, NULL} },
+        "disabled"
     },
     {
         "rpcs3_write_depth_buffers", RPCS3_WRITE_DEPTH_BUFFERS_LABEL_EN, NULL,
@@ -14870,8 +14870,8 @@ struct retro_core_option_v2_definition option_defs_eo[] = {
         "rpcs3_use_rebar", RPCS3_USE_REBAR_LABEL_EO, NULL,
         RPCS3_USE_REBAR_INFO_0_EO,
         NULL, "gpu",
-        { {"enabled", NULL}, {"disabled", NULL}, {NULL, NULL} },
-        "enabled"
+        { {"disabled", NULL}, {"enabled", NULL}, {NULL, NULL} },
+        "disabled"
     },
     {
         "rpcs3_write_depth_buffers", RPCS3_WRITE_DEPTH_BUFFERS_LABEL_EO, NULL,
@@ -15960,8 +15960,8 @@ struct retro_core_option_v2_definition option_defs_es[] = {
         "rpcs3_use_rebar", RPCS3_USE_REBAR_LABEL_ES, NULL,
         RPCS3_USE_REBAR_INFO_0_ES,
         NULL, "gpu",
-        { {"enabled", NULL}, {"disabled", NULL}, {NULL, NULL} },
-        "enabled"
+        { {"disabled", NULL}, {"enabled", NULL}, {NULL, NULL} },
+        "disabled"
     },
     {
         "rpcs3_write_depth_buffers", RPCS3_WRITE_DEPTH_BUFFERS_LABEL_ES, NULL,
@@ -17050,8 +17050,8 @@ struct retro_core_option_v2_definition option_defs_fa[] = {
         "rpcs3_use_rebar", RPCS3_USE_REBAR_LABEL_FA, NULL,
         RPCS3_USE_REBAR_INFO_0_FA,
         NULL, "gpu",
-        { {"enabled", NULL}, {"disabled", NULL}, {NULL, NULL} },
-        "enabled"
+        { {"disabled", NULL}, {"enabled", NULL}, {NULL, NULL} },
+        "disabled"
     },
     {
         "rpcs3_write_depth_buffers", RPCS3_WRITE_DEPTH_BUFFERS_LABEL_FA, NULL,
@@ -18140,8 +18140,8 @@ struct retro_core_option_v2_definition option_defs_fi[] = {
         "rpcs3_use_rebar", RPCS3_USE_REBAR_LABEL_FI, NULL,
         RPCS3_USE_REBAR_INFO_0_FI,
         NULL, "gpu",
-        { {"enabled", NULL}, {"disabled", NULL}, {NULL, NULL} },
-        "enabled"
+        { {"disabled", NULL}, {"enabled", NULL}, {NULL, NULL} },
+        "disabled"
     },
     {
         "rpcs3_write_depth_buffers", RPCS3_WRITE_DEPTH_BUFFERS_LABEL_FI, NULL,
@@ -19230,8 +19230,8 @@ struct retro_core_option_v2_definition option_defs_fr[] = {
         "rpcs3_use_rebar", RPCS3_USE_REBAR_LABEL_FR, NULL,
         RPCS3_USE_REBAR_INFO_0_FR,
         NULL, "gpu",
-        { {"enabled", NULL}, {"disabled", NULL}, {NULL, NULL} },
-        "enabled"
+        { {"disabled", NULL}, {"enabled", NULL}, {NULL, NULL} },
+        "disabled"
     },
     {
         "rpcs3_write_depth_buffers", RPCS3_WRITE_DEPTH_BUFFERS_LABEL_FR, NULL,
@@ -20320,8 +20320,8 @@ struct retro_core_option_v2_definition option_defs_ga[] = {
         "rpcs3_use_rebar", RPCS3_USE_REBAR_LABEL_GA, NULL,
         RPCS3_USE_REBAR_INFO_0_GA,
         NULL, "gpu",
-        { {"enabled", NULL}, {"disabled", NULL}, {NULL, NULL} },
-        "enabled"
+        { {"disabled", NULL}, {"enabled", NULL}, {NULL, NULL} },
+        "disabled"
     },
     {
         "rpcs3_write_depth_buffers", RPCS3_WRITE_DEPTH_BUFFERS_LABEL_GA, NULL,
@@ -21410,8 +21410,8 @@ struct retro_core_option_v2_definition option_defs_gl[] = {
         "rpcs3_use_rebar", RPCS3_USE_REBAR_LABEL_GL, NULL,
         RPCS3_USE_REBAR_INFO_0_GL,
         NULL, "gpu",
-        { {"enabled", NULL}, {"disabled", NULL}, {NULL, NULL} },
-        "enabled"
+        { {"disabled", NULL}, {"enabled", NULL}, {NULL, NULL} },
+        "disabled"
     },
     {
         "rpcs3_write_depth_buffers", RPCS3_WRITE_DEPTH_BUFFERS_LABEL_GL, NULL,
@@ -22500,8 +22500,8 @@ struct retro_core_option_v2_definition option_defs_he[] = {
         "rpcs3_use_rebar", RPCS3_USE_REBAR_LABEL_HE, NULL,
         RPCS3_USE_REBAR_INFO_0_HE,
         NULL, "gpu",
-        { {"enabled", NULL}, {"disabled", NULL}, {NULL, NULL} },
-        "enabled"
+        { {"disabled", NULL}, {"enabled", NULL}, {NULL, NULL} },
+        "disabled"
     },
     {
         "rpcs3_write_depth_buffers", RPCS3_WRITE_DEPTH_BUFFERS_LABEL_HE, NULL,
@@ -23590,8 +23590,8 @@ struct retro_core_option_v2_definition option_defs_hr[] = {
         "rpcs3_use_rebar", RPCS3_USE_REBAR_LABEL_HR, NULL,
         RPCS3_USE_REBAR_INFO_0_HR,
         NULL, "gpu",
-        { {"enabled", NULL}, {"disabled", NULL}, {NULL, NULL} },
-        "enabled"
+        { {"disabled", NULL}, {"enabled", NULL}, {NULL, NULL} },
+        "disabled"
     },
     {
         "rpcs3_write_depth_buffers", RPCS3_WRITE_DEPTH_BUFFERS_LABEL_HR, NULL,
@@ -24680,8 +24680,8 @@ struct retro_core_option_v2_definition option_defs_hu[] = {
         "rpcs3_use_rebar", RPCS3_USE_REBAR_LABEL_HU, NULL,
         RPCS3_USE_REBAR_INFO_0_HU,
         NULL, "gpu",
-        { {"enabled", NULL}, {"disabled", NULL}, {NULL, NULL} },
-        "enabled"
+        { {"disabled", NULL}, {"enabled", NULL}, {NULL, NULL} },
+        "disabled"
     },
     {
         "rpcs3_write_depth_buffers", RPCS3_WRITE_DEPTH_BUFFERS_LABEL_HU, NULL,
@@ -25770,8 +25770,8 @@ struct retro_core_option_v2_definition option_defs_id[] = {
         "rpcs3_use_rebar", RPCS3_USE_REBAR_LABEL_ID, NULL,
         RPCS3_USE_REBAR_INFO_0_ID,
         NULL, "gpu",
-        { {"enabled", NULL}, {"disabled", NULL}, {NULL, NULL} },
-        "enabled"
+        { {"disabled", NULL}, {"enabled", NULL}, {NULL, NULL} },
+        "disabled"
     },
     {
         "rpcs3_write_depth_buffers", RPCS3_WRITE_DEPTH_BUFFERS_LABEL_ID, NULL,
@@ -26860,8 +26860,8 @@ struct retro_core_option_v2_definition option_defs_it[] = {
         "rpcs3_use_rebar", RPCS3_USE_REBAR_LABEL_IT, NULL,
         RPCS3_USE_REBAR_INFO_0_IT,
         NULL, "gpu",
-        { {"enabled", NULL}, {"disabled", NULL}, {NULL, NULL} },
-        "enabled"
+        { {"disabled", NULL}, {"enabled", NULL}, {NULL, NULL} },
+        "disabled"
     },
     {
         "rpcs3_write_depth_buffers", RPCS3_WRITE_DEPTH_BUFFERS_LABEL_IT, NULL,
@@ -27950,8 +27950,8 @@ struct retro_core_option_v2_definition option_defs_ja[] = {
         "rpcs3_use_rebar", RPCS3_USE_REBAR_LABEL_JA, NULL,
         RPCS3_USE_REBAR_INFO_0_JA,
         NULL, "gpu",
-        { {"enabled", NULL}, {"disabled", NULL}, {NULL, NULL} },
-        "enabled"
+        { {"disabled", NULL}, {"enabled", NULL}, {NULL, NULL} },
+        "disabled"
     },
     {
         "rpcs3_write_depth_buffers", RPCS3_WRITE_DEPTH_BUFFERS_LABEL_JA, NULL,
@@ -29040,8 +29040,8 @@ struct retro_core_option_v2_definition option_defs_ko[] = {
         "rpcs3_use_rebar", RPCS3_USE_REBAR_LABEL_KO, NULL,
         RPCS3_USE_REBAR_INFO_0_KO,
         NULL, "gpu",
-        { {"enabled", NULL}, {"disabled", NULL}, {NULL, NULL} },
-        "enabled"
+        { {"disabled", NULL}, {"enabled", NULL}, {NULL, NULL} },
+        "disabled"
     },
     {
         "rpcs3_write_depth_buffers", RPCS3_WRITE_DEPTH_BUFFERS_LABEL_KO, NULL,
@@ -30130,8 +30130,8 @@ struct retro_core_option_v2_definition option_defs_nl[] = {
         "rpcs3_use_rebar", RPCS3_USE_REBAR_LABEL_NL, NULL,
         RPCS3_USE_REBAR_INFO_0_NL,
         NULL, "gpu",
-        { {"enabled", NULL}, {"disabled", NULL}, {NULL, NULL} },
-        "enabled"
+        { {"disabled", NULL}, {"enabled", NULL}, {NULL, NULL} },
+        "disabled"
     },
     {
         "rpcs3_write_depth_buffers", RPCS3_WRITE_DEPTH_BUFFERS_LABEL_NL, NULL,
@@ -31220,8 +31220,8 @@ struct retro_core_option_v2_definition option_defs_no[] = {
         "rpcs3_use_rebar", RPCS3_USE_REBAR_LABEL_NO, NULL,
         RPCS3_USE_REBAR_INFO_0_NO,
         NULL, "gpu",
-        { {"enabled", NULL}, {"disabled", NULL}, {NULL, NULL} },
-        "enabled"
+        { {"disabled", NULL}, {"enabled", NULL}, {NULL, NULL} },
+        "disabled"
     },
     {
         "rpcs3_write_depth_buffers", RPCS3_WRITE_DEPTH_BUFFERS_LABEL_NO, NULL,
@@ -32310,8 +32310,8 @@ struct retro_core_option_v2_definition option_defs_or[] = {
         "rpcs3_use_rebar", RPCS3_USE_REBAR_LABEL_OR, NULL,
         RPCS3_USE_REBAR_INFO_0_OR,
         NULL, "gpu",
-        { {"enabled", NULL}, {"disabled", NULL}, {NULL, NULL} },
-        "enabled"
+        { {"disabled", NULL}, {"enabled", NULL}, {NULL, NULL} },
+        "disabled"
     },
     {
         "rpcs3_write_depth_buffers", RPCS3_WRITE_DEPTH_BUFFERS_LABEL_OR, NULL,
@@ -33400,8 +33400,8 @@ struct retro_core_option_v2_definition option_defs_pl[] = {
         "rpcs3_use_rebar", RPCS3_USE_REBAR_LABEL_PL, NULL,
         RPCS3_USE_REBAR_INFO_0_PL,
         NULL, "gpu",
-        { {"enabled", NULL}, {"disabled", NULL}, {NULL, NULL} },
-        "enabled"
+        { {"disabled", NULL}, {"enabled", NULL}, {NULL, NULL} },
+        "disabled"
     },
     {
         "rpcs3_write_depth_buffers", RPCS3_WRITE_DEPTH_BUFFERS_LABEL_PL, NULL,
@@ -34490,8 +34490,8 @@ struct retro_core_option_v2_definition option_defs_pt_br[] = {
         "rpcs3_use_rebar", RPCS3_USE_REBAR_LABEL_PT_BR, NULL,
         RPCS3_USE_REBAR_INFO_0_PT_BR,
         NULL, "gpu",
-        { {"enabled", NULL}, {"disabled", NULL}, {NULL, NULL} },
-        "enabled"
+        { {"disabled", NULL}, {"enabled", NULL}, {NULL, NULL} },
+        "disabled"
     },
     {
         "rpcs3_write_depth_buffers", RPCS3_WRITE_DEPTH_BUFFERS_LABEL_PT_BR, NULL,
@@ -35580,8 +35580,8 @@ struct retro_core_option_v2_definition option_defs_pt_pt[] = {
         "rpcs3_use_rebar", RPCS3_USE_REBAR_LABEL_PT_PT, NULL,
         RPCS3_USE_REBAR_INFO_0_PT_PT,
         NULL, "gpu",
-        { {"enabled", NULL}, {"disabled", NULL}, {NULL, NULL} },
-        "enabled"
+        { {"disabled", NULL}, {"enabled", NULL}, {NULL, NULL} },
+        "disabled"
     },
     {
         "rpcs3_write_depth_buffers", RPCS3_WRITE_DEPTH_BUFFERS_LABEL_PT_PT, NULL,
@@ -36670,8 +36670,8 @@ struct retro_core_option_v2_definition option_defs_ru[] = {
         "rpcs3_use_rebar", RPCS3_USE_REBAR_LABEL_RU, NULL,
         RPCS3_USE_REBAR_INFO_0_RU,
         NULL, "gpu",
-        { {"enabled", NULL}, {"disabled", NULL}, {NULL, NULL} },
-        "enabled"
+        { {"disabled", NULL}, {"enabled", NULL}, {NULL, NULL} },
+        "disabled"
     },
     {
         "rpcs3_write_depth_buffers", RPCS3_WRITE_DEPTH_BUFFERS_LABEL_RU, NULL,
@@ -37760,8 +37760,8 @@ struct retro_core_option_v2_definition option_defs_sk[] = {
         "rpcs3_use_rebar", RPCS3_USE_REBAR_LABEL_SK, NULL,
         RPCS3_USE_REBAR_INFO_0_SK,
         NULL, "gpu",
-        { {"enabled", NULL}, {"disabled", NULL}, {NULL, NULL} },
-        "enabled"
+        { {"disabled", NULL}, {"enabled", NULL}, {NULL, NULL} },
+        "disabled"
     },
     {
         "rpcs3_write_depth_buffers", RPCS3_WRITE_DEPTH_BUFFERS_LABEL_SK, NULL,
@@ -38850,8 +38850,8 @@ struct retro_core_option_v2_definition option_defs_sr[] = {
         "rpcs3_use_rebar", RPCS3_USE_REBAR_LABEL_SR, NULL,
         RPCS3_USE_REBAR_INFO_0_SR,
         NULL, "gpu",
-        { {"enabled", NULL}, {"disabled", NULL}, {NULL, NULL} },
-        "enabled"
+        { {"disabled", NULL}, {"enabled", NULL}, {NULL, NULL} },
+        "disabled"
     },
     {
         "rpcs3_write_depth_buffers", RPCS3_WRITE_DEPTH_BUFFERS_LABEL_SR, NULL,
@@ -39940,8 +39940,8 @@ struct retro_core_option_v2_definition option_defs_sv[] = {
         "rpcs3_use_rebar", RPCS3_USE_REBAR_LABEL_SV, NULL,
         RPCS3_USE_REBAR_INFO_0_SV,
         NULL, "gpu",
-        { {"enabled", NULL}, {"disabled", NULL}, {NULL, NULL} },
-        "enabled"
+        { {"disabled", NULL}, {"enabled", NULL}, {NULL, NULL} },
+        "disabled"
     },
     {
         "rpcs3_write_depth_buffers", RPCS3_WRITE_DEPTH_BUFFERS_LABEL_SV, NULL,
@@ -41030,8 +41030,8 @@ struct retro_core_option_v2_definition option_defs_th[] = {
         "rpcs3_use_rebar", RPCS3_USE_REBAR_LABEL_TH, NULL,
         RPCS3_USE_REBAR_INFO_0_TH,
         NULL, "gpu",
-        { {"enabled", NULL}, {"disabled", NULL}, {NULL, NULL} },
-        "enabled"
+        { {"disabled", NULL}, {"enabled", NULL}, {NULL, NULL} },
+        "disabled"
     },
     {
         "rpcs3_write_depth_buffers", RPCS3_WRITE_DEPTH_BUFFERS_LABEL_TH, NULL,
@@ -42120,8 +42120,8 @@ struct retro_core_option_v2_definition option_defs_tr[] = {
         "rpcs3_use_rebar", RPCS3_USE_REBAR_LABEL_TR, NULL,
         RPCS3_USE_REBAR_INFO_0_TR,
         NULL, "gpu",
-        { {"enabled", NULL}, {"disabled", NULL}, {NULL, NULL} },
-        "enabled"
+        { {"disabled", NULL}, {"enabled", NULL}, {NULL, NULL} },
+        "disabled"
     },
     {
         "rpcs3_write_depth_buffers", RPCS3_WRITE_DEPTH_BUFFERS_LABEL_TR, NULL,
@@ -43210,8 +43210,8 @@ struct retro_core_option_v2_definition option_defs_tt[] = {
         "rpcs3_use_rebar", RPCS3_USE_REBAR_LABEL_TT, NULL,
         RPCS3_USE_REBAR_INFO_0_TT,
         NULL, "gpu",
-        { {"enabled", NULL}, {"disabled", NULL}, {NULL, NULL} },
-        "enabled"
+        { {"disabled", NULL}, {"enabled", NULL}, {NULL, NULL} },
+        "disabled"
     },
     {
         "rpcs3_write_depth_buffers", RPCS3_WRITE_DEPTH_BUFFERS_LABEL_TT, NULL,
@@ -44300,8 +44300,8 @@ struct retro_core_option_v2_definition option_defs_uk[] = {
         "rpcs3_use_rebar", RPCS3_USE_REBAR_LABEL_UK, NULL,
         RPCS3_USE_REBAR_INFO_0_UK,
         NULL, "gpu",
-        { {"enabled", NULL}, {"disabled", NULL}, {NULL, NULL} },
-        "enabled"
+        { {"disabled", NULL}, {"enabled", NULL}, {NULL, NULL} },
+        "disabled"
     },
     {
         "rpcs3_write_depth_buffers", RPCS3_WRITE_DEPTH_BUFFERS_LABEL_UK, NULL,
@@ -45390,8 +45390,8 @@ struct retro_core_option_v2_definition option_defs_val[] = {
         "rpcs3_use_rebar", RPCS3_USE_REBAR_LABEL_VAL, NULL,
         RPCS3_USE_REBAR_INFO_0_VAL,
         NULL, "gpu",
-        { {"enabled", NULL}, {"disabled", NULL}, {NULL, NULL} },
-        "enabled"
+        { {"disabled", NULL}, {"enabled", NULL}, {NULL, NULL} },
+        "disabled"
     },
     {
         "rpcs3_write_depth_buffers", RPCS3_WRITE_DEPTH_BUFFERS_LABEL_VAL, NULL,
@@ -46480,8 +46480,8 @@ struct retro_core_option_v2_definition option_defs_vn[] = {
         "rpcs3_use_rebar", RPCS3_USE_REBAR_LABEL_VN, NULL,
         RPCS3_USE_REBAR_INFO_0_VN,
         NULL, "gpu",
-        { {"enabled", NULL}, {"disabled", NULL}, {NULL, NULL} },
-        "enabled"
+        { {"disabled", NULL}, {"enabled", NULL}, {NULL, NULL} },
+        "disabled"
     },
     {
         "rpcs3_write_depth_buffers", RPCS3_WRITE_DEPTH_BUFFERS_LABEL_VN, NULL,

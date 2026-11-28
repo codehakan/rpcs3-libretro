@@ -106,12 +106,24 @@ namespace rsx
 	// samples and the RSX thread's CPU time (low CPU time = it was waiting or not scheduled).
 	// A fatal error ends the RSX thread without unwinding its stack, so the stop flag is shared on the
 	// heap, and the sampler also ends when the next RSX run starts (the old thread object is gone then).
-	static void uwp_rsx_sampler(const thread_base* rsx_thread, std::shared_ptr<atomic_t<bool>> stop, u32 run)
+	std::string uwp_rsx_where_text(u32 where)
 	{
 		static constexpr const char* names[uwp_phase_count] = { "other", "fifo", "fifo idle", "method", "flip", "local task",
 			"zcull", "fifo wait", "external pause", "semaphore", "frame limit", "submit", "query", "fence", "invalidate",
 			"fifo fetch", "fifo spin" };
 
+		std::string text = names[std::min<u32>(where >> 16, uwp_phase_count - 1)];
+		if (const u32 reg = where & 0xffff)
+		{
+			std::string name;
+			const auto [prefix, method] = get_method_name(reg, name);
+			fmt::append(text, " (%s)", name.empty() ? std::string(method) : name);
+		}
+		return text;
+	}
+
+	static void uwp_rsx_sampler(const thread_base* rsx_thread, std::shared_ptr<atomic_t<bool>> stop, u32 run)
+	{
 		thread_ctrl::set_native_priority(1);
 
 		std::vector<std::pair<u32, u32>> hist;
@@ -130,18 +142,10 @@ namespace rsx
 				{
 					std::sort(hist.begin(), hist.end(), [](const auto& a, const auto& b) { return a.second > b.second; });
 
-					std::string text, name;
+					std::string text;
 					for (usz i = 0; i < hist.size() && i < 6; i++)
 					{
-						const u32 phase = std::min<u32>(hist[i].first >> 16, uwp_phase_count - 1);
-						const u32 reg = hist[i].first & 0xffff;
-						fmt::append(text, " %s", names[phase]);
-						if (reg)
-						{
-							const auto [prefix, method] = get_method_name(reg, name);
-							fmt::append(text, " (%s)", name.empty() ? std::string(method) : name);
-						}
-						fmt::append(text, " %u%%;", hist[i].second * 100 / std::max<u32>(samples, 1));
+						fmt::append(text, " %s %u%%;", uwp_rsx_where_text(hist[i].first), hist[i].second * 100 / std::max<u32>(samples, 1));
 					}
 
 					{

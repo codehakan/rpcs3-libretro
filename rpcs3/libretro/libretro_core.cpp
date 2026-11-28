@@ -29,6 +29,10 @@
 #include "Emu/RSX/Overlays/overlay_perf_metrics.h"
 #include "Emu/Cell/Modules/sceNpTrophy.h"
 #include "Emu/Cell/Modules/sceNp.h"
+#include "Emu/Cell/PPUThread.h"
+#ifdef RPCS3_UWP
+#include "Emu/RSX/uwp_rsx_sampler.h"
+#endif
 #include "Emu/Io/Null/null_camera_handler.h"
 #include "Emu/Io/Null/null_music_handler.h"
 #include "Emu/Io/Null/NullKeyboardHandler.h"
@@ -323,7 +327,10 @@ static void libretro_show_message(const char* msg, unsigned frames = 180)
 // the game or the renderer stopped. Flips but no frames handed over: the
 // renderer flipped without copying a frame out. Frames handed over but none
 // taken: the handoff to retro_run. VBLANKs posted behind those requested: the
-// frontend-paced VBLANK thread.
+// frontend-paced VBLANK thread. The first report of a stall also says where
+// each PPU thread is (the function or syscall it waits in) and, on the Xbox,
+// what the RSX thread is doing and where its FIFO stands: the RSX waiting for
+// the game (a semaphore, the FIFO empty) or the game waiting for the RSX.
 static void libretro_check_frame_stall(bool new_frame)
 {
     struct counters
@@ -365,11 +372,33 @@ static void libretro_check_frame_stall(bool new_frame)
         return;
 
     const counters c = now_counters();
+    std::string rsx_state;
+#ifdef RPCS3_UWP
+    if (rsx::thread* rsx = rsx::get_current_renderer(); rsx && rsx->ctrl)
+    {
+        rsx_state = fmt::format(", RSX in %s, FIFO get 0x%x put 0x%x ref 0x%x", rsx::uwp_rsx_where_text(rsx::g_uwp_rsx_where.observe()),
+            static_cast<u32>(rsx->ctrl->get.load()), static_cast<u32>(rsx->ctrl->put.load()), static_cast<u32>(rsx->ctrl->ref.load()));
+    }
+#endif
     rsx_log.error("libretro: no new frame for %.1fs while running: RSX flips +%u, frames handed over +%u, "
-        "VBLANKs +%u of +%u requested (frontend pacing %s), progress dialog '%s'",
+        "VBLANKs +%u of +%u requested (frontend pacing %s), progress dialog '%s'%s",
         (now - s_frame_us) / 1e6, c.flips - s_at_frame.flips, c.handed - s_at_frame.handed,
         c.vblanks - s_at_frame.vblanks, c.requested - s_at_frame.requested,
-        g_libretro_frontend_vblank ? "on" : "off", std::string(g_progr_text));
+        g_libretro_frontend_vblank ? "on" : "off", std::string(g_progr_text), rsx_state);
+
+    if (!s_reported)
+    {
+        std::string threads;
+        idm::select<named_thread<ppu_thread>>([&](u32, ppu_thread& ppu)
+        {
+            std::string misc;
+            std::any data;
+            ppu.dump_misc(misc, data);
+            fmt::append(threads, "\n%s: %s", ppu.get_name(), misc);
+        });
+        rsx_log.error("libretro: PPU threads at the stall:%s", threads);
+    }
+
     s_report_us = now;
     s_reported = true;
 }
@@ -840,7 +869,7 @@ static void libretro_apply_core_options()
     g_cfg.video.emulate_depth_compare.set(enabled("rpcs3_emulate_depth_compare", "disabled"));
     g_cfg.video.force_hw_MSAA_resolve.set(enabled("rpcs3_force_hw_msaa_resolve", "disabled"));
     g_cfg.video.handle_tiled_memory.set(enabled("rpcs3_handle_tiled_memory", "disabled"));
-    g_cfg.video.vk.use_rebar_upload_heap.set(enabled("rpcs3_use_rebar", "enabled"));
+    g_cfg.video.vk.use_rebar_upload_heap.set(enabled("rpcs3_use_rebar", "disabled"));
     g_cfg.core.max_cpu_preempt_count_per_frame.set(std::clamp(std::atoi(get_option_value("rpcs3_max_preempt_count", "0").c_str()), 0, 400));
     g_cfg.core.ppu_threads.set(std::clamp(std::atoi(get_option_value("rpcs3_ppu_threads", "2").c_str()), 1, 8));
     g_cfg.core.llvm_threads.set(std::clamp(std::atoi(get_option_value("rpcs3_llvm_threads", "0").c_str()), 0, 1024));

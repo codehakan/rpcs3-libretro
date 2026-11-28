@@ -21,6 +21,9 @@ namespace rsx
 
 	extern atomic_t<u32> g_uwp_rsx_where;
 
+	// A g_uwp_rsx_where value as text: the phase, and the FIFO method it is in if any ("semaphore (NV406E_SEMAPHORE_ACQUIRE)").
+	std::string uwp_rsx_where_text(u32 where);
+
 	// FIFO work counters, written by the RSX thread only (logged per slow frame and per 10 s).
 	struct uwp_fifo_counters
 	{
