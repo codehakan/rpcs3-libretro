@@ -129,6 +129,23 @@ Checkpoint and stop rule: a clear gain on Uncharted 3. Without one, stop and rep
   So the GPU's execution of the translated work is slow (~1 ms per ~9 draws), which no CPU-side change
   fixes. Whether Direct3D 12 called directly would execute the same work faster is still open: the next
   measurement is GPU timestamps per submission (how long the GPU spends, and on what) under Dozen.
-- The game froze on its title screen about two minutes in on both runs (no flips after that, 3.5-3.8 GB in
+- 2026-12-13, third run (app 0.26.346.3227, `uwp/d3d12/gpu_profile.cpp`): GPU timestamps around every
+  Direct3D 12 command list Dozen records, and the commands in them counted. Title screen:
+
+  | fps | GPU busy | GPU time/frame | lists/frame | query reads waited | slow local tasks |
+  |---|---|---|---|---|---|
+  | 5.2 | 4 % | 7.9 ms | 23 | 56, 51 ms (0.9 ms each) | 3.9, 17.6 ms |
+  | 8.2 | 6 % | 7.8 ms | 22 | 56, 80 ms (1.4 ms each) | 3.5, 25.1 ms |
+
+  Dozen emits per frame ~360-470 indexed draws, ~3000-3300 `CopyTextureRegion` (RSX asks for ~40 copies: Dozen
+  splits unaligned buffer/image copies into rows), ~300 barriers, ~14 dispatches.
+
+  **Decision: no native renderer.** The GPU is idle 94-96 % of the frame, including while the RSX thread
+  "waits for it". Faster GPU execution cannot shorten the frame, and phase 0 showed one round trip costs the
+  same with Direct3D 12 called directly. The frame goes into ~56 sequential round trips (game reads an
+  occlusion result, waits, issues more work) at ~1 ms each in game (vs 50-80 us idle in phase 0): latency of
+  the PPU <-> RSX <-> GPU chain, not GPU work. What could help is in the emulator's synchronisation (ZCULL
+  read strategy, thread wake-up latency), not in the renderer.
+- The game froze on its title screen about two minutes in on all three runs (no flips after that, 3.5-3.8 GB in
   use of 5 GB). Not looked into yet.
 

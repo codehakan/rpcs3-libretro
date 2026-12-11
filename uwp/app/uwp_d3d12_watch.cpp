@@ -16,6 +16,9 @@
 #include <unordered_map>
 
 extern "C" void* uwp_lazy_lookup(const wchar_t* dll, const char* name);
+#ifdef LIBRETRO_CORE
+extern "C" void uwp_gpu_profile_list_created(void* list, int open); // uwp/d3d12/gpu_profile.cpp
+#endif
 
 namespace
 {
@@ -314,6 +317,10 @@ namespace
 	{
 		const HRESULT hr = g_orig->CreateCommandList(dev, mask, type, alloc, pso, riid, out);
 		track(hr, out, k_cmd_list, 0);
+#ifdef LIBRETRO_CORE
+		if (SUCCEEDED(hr) && out && *out)
+			uwp_gpu_profile_list_created(*out, 1);
+#endif
 		return hr;
 	}
 
@@ -321,6 +328,10 @@ namespace
 	{
 		const HRESULT hr = o_cmd_list1(dev, mask, type, flags, riid, out);
 		track(hr, out, k_cmd_list, 0);
+#ifdef LIBRETRO_CORE
+		if (SUCCEEDED(hr) && out && *out)
+			uwp_gpu_profile_list_created(*out, 0);
+#endif
 		return hr;
 	}
 

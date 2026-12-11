@@ -118,7 +118,8 @@ if(RPCS3_UWP)
         ${CMAKE_SOURCE_DIR}/uwp/app/uwp_lazyimports.c
         ${CMAKE_SOURCE_DIR}/uwp/app/uwp_lazyresolve.c
         ${CMAKE_SOURCE_DIR}/uwp/app/uwp_d3d12_watch.cpp
-        ${CMAKE_SOURCE_DIR}/uwp/d3d12/probe.cpp)
+        ${CMAKE_SOURCE_DIR}/uwp/d3d12/probe.cpp
+        ${CMAKE_SOURCE_DIR}/uwp/d3d12/gpu_profile.cpp)
     target_link_libraries(rpcs3_libretro PRIVATE
         3rdparty::wolfssl 3rdparty::libcurl 3rdparty::zlib 3rdparty::stblib
         ws2_32 winmm bcrypt

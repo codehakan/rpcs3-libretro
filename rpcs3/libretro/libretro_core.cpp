@@ -2740,6 +2740,8 @@ extern "C" const char* uwp_d3d12_probe_run(); // uwp/d3d12/probe.cpp
 // rpcs3_xbox_perf_log: the RSX thread's 10-second performance window (RSXThread.cpp, the report the Xbox
 // app sends as telemetry) written to the frontend's log, so where a game's frame time goes can be read
 // while it runs. Called on the RSX thread.
+extern "C" void uwp_gpu_profile_enable(const char* csv_path);                                   // uwp/d3d12/gpu_profile.cpp
+extern "C" void uwp_gpu_profile_report(char* out, std::size_t size, double secs, unsigned frames);
 namespace vk { extern atomic_t<u64> g_uwp_query_wait_us, g_uwp_query_waits, g_uwp_query_hard_syncs, g_uwp_fence_wait_us, g_uwp_fence_waits; }
 namespace rsx { extern atomic_t<u64> g_uwp_local_task_us, g_uwp_local_tasks; }
 
@@ -2780,6 +2782,11 @@ static void uwp_perf_to_log(const rsx::uwp_perf_window& w)
         "setup %.2f ms, vertex %.2f ms, texture %.2f ms, draw %.2f ms, GPU wait %.2f ms, submit %.2f ms, present wait %.2f ms; %llu new pipelines\n",
         w.rsx_busy, w.rsx_idle, w.draws, w.submits, w.setup_ms, w.vertex_ms, w.texture_ms, w.draw_ms, w.gpu_wait_ms, w.submit_ms, w.present_wait_ms,
         static_cast<unsigned long long>(w.new_pipelines));
+    {
+        char gpu[1024];
+        uwp_gpu_profile_report(gpu, sizeof(gpu), w.secs, w.frames);
+        log_cb(RETRO_LOG_INFO, "RPCS3 perf:   %s\n", gpu);
+    }
     log_cb(RETRO_LOG_INFO, "RPCS3 perf:   PPU %.0f%% of one core:%s\n", ppu_total, ppu.c_str());
     log_cb(RETRO_LOG_INFO, "RPCS3 perf:   SPU %.0f%% of one core:%s\n", spu_total, spu.c_str());
     for (const rsx::uwp_perf_stutter& t : w.stutters)
@@ -2846,6 +2853,8 @@ bool retro_load_game(const struct retro_game_info* game)
         }
     }
     rsx::g_uwp_perf_sink = get_option_value("rpcs3_xbox_perf_log", "disabled") == "enabled" ? uwp_perf_to_log : nullptr;
+    if (rsx::g_uwp_perf_sink && !system_dir.empty())
+        uwp_gpu_profile_enable((system_dir + "/rpcs3/gpu_lists.csv").c_str());
 #endif
 
     // A PKG is installed, not started, as standalone RPCS3 does: the core says
