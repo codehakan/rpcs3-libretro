@@ -3043,10 +3043,23 @@ bool VKGSRender::check_occlusion_query_status(rsx::reports::occlusion_query_info
 	return m_occlusion_query_manager->check_query_status(oldest);
 }
 
+#ifdef RPCS3_UWP
+namespace vk
+{
+	// Occlusion query reads that RSX waited for (rpcs3_xbox_perf_log): calls, wall time, and how many forced a hard sync
+	atomic_t<u64> g_uwp_query_wait_us{0}, g_uwp_query_waits{0}, g_uwp_query_hard_syncs{0};
+}
+#endif
+
 void VKGSRender::get_occlusion_query_result(rsx::reports::occlusion_query_info* query)
 {
 #ifdef RPCS3_UWP
 	rsx::uwp_rsx_scope uwp_scope(rsx::uwp_phase_query);
+	struct uwp_query_timer
+	{
+		u64 start = get_system_time();
+		~uwp_query_timer() { vk::g_uwp_query_wait_us += get_system_time() - start; vk::g_uwp_query_waits++; }
+	} uwp_timer;
 #endif
 	auto &data = m_occlusion_map[query->slot_index];
 	if (data.indices.empty())
@@ -3065,6 +3078,9 @@ void VKGSRender::get_occlusion_query_result(rsx::reports::occlusion_query_info* 
 			}
 
 			rsx_log.warning("[Performance warning] Unexpected ZCULL read caused a hard sync");
+#ifdef RPCS3_UWP
+			vk::g_uwp_query_hard_syncs++;
+#endif
 			busy_wait();
 		}
 

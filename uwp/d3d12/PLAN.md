@@ -109,3 +109,26 @@ Checkpoint and stop rule: a clear gain on Uncharted 3. Without one, stop and rep
   not Dozen's per-sync overhead; it is the GPU work queued ahead of each sync (or the CPU work recording it),
   which this probe does not measure. A native renderer is not justified by sync cost. Before anything else,
   where a heavy game's frame goes (RSX thread CPU time vs GPU time vs waiting) has to be measured in game.
+- 2026-12-13: where Uncharted 3's frame goes (app 0.26.346.2741, core option `rpcs3_xbox_perf_log`, title
+  screen, Vulkan through Dozen, the game's settings from `oyun-ayarlari.tsv`). Three 10 s windows:
+
+  | fps | draws/frame | query reads/frame | waiting on them | slow local tasks | RSX own work* | PPU main | busiest SPU |
+  |---|---|---|---|---|---|---|---|
+  | 6.2 | 405 | 56 | 78.8 ms (1.41 ms each) | 3.5, 14.2 ms (4.0 ms each) | ~13 ms | 65 % | 40 % |
+  | 7.8 | 485 | 56 | 55.7 ms (0.99 ms each) | 3.6, 15.3 ms (4.2 ms each) | ~11 ms | 67 % | 40 % |
+  | 10.0 | 481 | 56 | 41.3 ms (0.74 ms each) | 3.6, 8.3 ms (2.3 ms each) | ~11 ms | 63 % | 46 % |
+
+  \* setup + vertex + texture + draw + submit. Fence waits 0; no hard syncs.
+
+  - The CPU side is not the limit: no PPU or SPU thread is near a full core.
+  - Most of the frame is the RSX thread waiting for the GPU: occlusion query reads (40-80 ms a frame) and
+    flushes the PPU asks for (8-15 ms).
+  - Each query wait takes 0.7-1.4 ms, 15-30x the bare round trip phase 0 measured (49-57 us). So the waits
+    are not sync overhead; they wait for the GPU to finish the work queued before the query.
+
+  So the GPU's execution of the translated work is slow (~1 ms per ~9 draws), which no CPU-side change
+  fixes. Whether Direct3D 12 called directly would execute the same work faster is still open: the next
+  measurement is GPU timestamps per submission (how long the GPU spends, and on what) under Dozen.
+- The game froze on its title screen about two minutes in on both runs (no flips after that, 3.5-3.8 GB in
+  use of 5 GB). Not looked into yet.
+

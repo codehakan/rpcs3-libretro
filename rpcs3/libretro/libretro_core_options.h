@@ -544,6 +544,13 @@ struct retro_core_option_v2_definition option_defs_us[] = {
         { {"disabled", NULL}, {"enabled", NULL}, {NULL, NULL} },
         "disabled"
     },
+    {
+        "rpcs3_xbox_perf_log", "Xbox: Performance Log", NULL,
+        "Every 10 seconds, writes to the log where the game's frame time goes: frame rate and slow frames, the RSX thread's work and its waits for the GPU, and how busy each PPU and SPU thread is. Takes effect the next time a game is started.",
+        NULL, "debug",
+        { {"disabled", NULL}, {"enabled", NULL}, {NULL, NULL} },
+        "disabled"
+    },
 #endif
     {
         "rpcs3_set_daz_ftz", "PPU Set DAZ and FTZ", NULL,

@@ -2736,6 +2736,57 @@ static u32 s_pkg_install_frames = 0;
 
 #ifdef RPCS3_UWP
 extern "C" const char* uwp_d3d12_probe_run(); // uwp/d3d12/probe.cpp
+
+// rpcs3_xbox_perf_log: the RSX thread's 10-second performance window (RSXThread.cpp, the report the Xbox
+// app sends as telemetry) written to the frontend's log, so where a game's frame time goes can be read
+// while it runs. Called on the RSX thread.
+namespace vk { extern atomic_t<u64> g_uwp_query_wait_us, g_uwp_query_waits, g_uwp_query_hard_syncs, g_uwp_fence_wait_us, g_uwp_fence_waits; }
+namespace rsx { extern atomic_t<u64> g_uwp_local_task_us, g_uwp_local_tasks; }
+
+static void uwp_perf_to_log(const rsx::uwp_perf_window& w)
+{
+    if (!log_cb)
+        return;
+    // Waits the RSX thread did for the GPU, per frame: occlusion query reads, slow backend local tasks
+    // (flushes the PPU asked for), fence waits. The counters run for the whole session; differences here.
+    static u64 s_q_us, s_q_n, s_q_hard, s_t_us, s_t_n, s_f_us, s_f_n;
+    const u64 q_us = vk::g_uwp_query_wait_us, q_n = vk::g_uwp_query_waits, q_hard = vk::g_uwp_query_hard_syncs;
+    const u64 t_us = rsx::g_uwp_local_task_us, t_n = rsx::g_uwp_local_tasks, f_us = vk::g_uwp_fence_wait_us, f_n = vk::g_uwp_fence_waits;
+    const f64 fr = std::max<u32>(w.frames, 1);
+    if (s_q_n && q_n >= s_q_n)
+        log_cb(RETRO_LOG_INFO, "RPCS3 perf:   GPU waits per frame: %.1f query reads %.2f ms (%.1f hard syncs), %.1f slow local tasks %.2f ms, %.1f fence waits %.2f ms; "
+            "per wait: query %.0f us, local task %.0f us, fence %.0f us\n",
+            (q_n - s_q_n) / fr, (q_us - s_q_us) / fr / 1000., (q_hard - s_q_hard) / fr, (t_n - s_t_n) / fr, (t_us - s_t_us) / fr / 1000.,
+            (f_n - s_f_n) / fr, (f_us - s_f_us) / fr / 1000.,
+            q_n > s_q_n ? 1. * (q_us - s_q_us) / (q_n - s_q_n) : 0., t_n > s_t_n ? 1. * (t_us - s_t_us) / (t_n - s_t_n) : 0.,
+            f_n > s_f_n ? 1. * (f_us - s_f_us) / (f_n - s_f_n) : 0.);
+    s_q_us = q_us, s_q_n = std::max<u64>(q_n, 1), s_q_hard = q_hard, s_t_us = t_us, s_t_n = t_n, s_f_us = f_us, s_f_n = f_n;
+    f64 ppu_total = 0, spu_total = 0;
+    std::string ppu, spu;
+    for (const auto& [name, pct] : w.ppu)
+    {
+        ppu_total += pct;
+        if (pct >= 1.)
+            fmt::append(ppu, " %s %.0f%%", name, pct);
+    }
+    for (f64 pct : w.spu)
+    {
+        spu_total += pct;
+        fmt::append(spu, " %.0f%%", pct);
+    }
+    log_cb(RETRO_LOG_INFO, "RPCS3 perf: %.1f s, %.1f fps, longest frame %.0f ms, %u frames >= 50 ms, %u >= 100 ms\n",
+        w.secs, w.fps, w.frame_max_ms, w.frames_50ms, w.frames_100ms);
+    log_cb(RETRO_LOG_INFO, "RPCS3 perf:   RSX thread busy %.0f%%, idle (waiting for PS3 commands) %.0f%%; per frame: %.0f draws, %.1f submits, "
+        "setup %.2f ms, vertex %.2f ms, texture %.2f ms, draw %.2f ms, GPU wait %.2f ms, submit %.2f ms, present wait %.2f ms; %llu new pipelines\n",
+        w.rsx_busy, w.rsx_idle, w.draws, w.submits, w.setup_ms, w.vertex_ms, w.texture_ms, w.draw_ms, w.gpu_wait_ms, w.submit_ms, w.present_wait_ms,
+        static_cast<unsigned long long>(w.new_pipelines));
+    log_cb(RETRO_LOG_INFO, "RPCS3 perf:   PPU %.0f%% of one core:%s\n", ppu_total, ppu.c_str());
+    log_cb(RETRO_LOG_INFO, "RPCS3 perf:   SPU %.0f%% of one core:%s\n", spu_total, spu.c_str());
+    for (const rsx::uwp_perf_stutter& t : w.stutters)
+        log_cb(RETRO_LOG_INFO, "RPCS3 perf:   slow frame %u: %.0f ms (avg %.1f), %u draws, %u submits, GPU wait %.1f ms, submit %.1f ms, present wait %.1f ms, RSX idle %.1f ms, %llu new pipelines; RSX was in: %s\n",
+            t.frame, t.frame_ms, t.avg_ms, t.draws, t.submits, t.gpu_wait_ms, t.submit_ms, t.present_wait_ms, t.rsx_idle_ms,
+            static_cast<unsigned long long>(t.new_pipelines), t.rsx_phases.c_str());
+}
 #endif
 
 bool retro_load_game(const struct retro_game_info* game)
@@ -2794,6 +2845,7 @@ bool retro_load_game(const struct retro_game_info* game)
             start = end + 1;
         }
     }
+    rsx::g_uwp_perf_sink = get_option_value("rpcs3_xbox_perf_log", "disabled") == "enabled" ? uwp_perf_to_log : nullptr;
 #endif
 
     // A PKG is installed, not started, as standalone RPCS3 does: the core says

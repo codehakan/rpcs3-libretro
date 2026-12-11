@@ -84,6 +84,7 @@ namespace rsx
 	thread_local bool g_uwp_on_rsx_thread = false;
 	static atomic_t<u32> g_uwp_rsx_frame = 0;
 	void (*g_uwp_perf_sink)(const uwp_perf_window&) = nullptr;
+	atomic_t<u64> g_uwp_local_task_us{0}, g_uwp_local_tasks{0}; // backend local tasks that took >= 20 us (rpcs3_xbox_perf_log)
 	atomic_t<u32> g_uwp_rsx_runs = 0;
 
 	// The sampler's text for recent frames of 60 ms or more, by frame number (for the telemetry stutters).
@@ -1045,8 +1046,14 @@ namespace rsx
 				{
 #ifdef RPCS3_UWP
 					uwp_rsx_scope uwp_scope(uwp_phase_local_task);
+					const u64 uwp_task_start = get_system_time();
 #endif
 					do_local_task(performance_counters.state);
+#ifdef RPCS3_UWP
+					// Only the slow ones (>= 20 us): flushes and waits the backend did, not the periodic check itself
+					if (const u64 us = get_system_time() - uwp_task_start; us >= 20)
+						g_uwp_local_task_us += us, g_uwp_local_tasks++;
+#endif
 				}
 
 				// Give other contexts their turn
