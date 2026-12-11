@@ -536,6 +536,15 @@ struct retro_core_option_v2_definition option_defs_us[] = {
         { {"disabled", NULL}, {"enabled", NULL}, {NULL, NULL} },
         "disabled"
     },
+#ifdef RPCS3_UWP
+    {
+        "rpcs3_xbox_probe", "Xbox: Direct3D 12 Probe", NULL,
+        "Measures at load, once, what CPU-GPU round trips cost with Direct3D 12 called directly and through Dozen, and writes the result to the log. For the native Direct3D 12 renderer's planning (uwp/d3d12/PLAN.md, phase 0); leaves with that phase.",
+        NULL, "debug",
+        { {"disabled", NULL}, {"enabled", NULL}, {NULL, NULL} },
+        "disabled"
+    },
+#endif
     {
         "rpcs3_set_daz_ftz", "PPU Set DAZ and FTZ", NULL,
         "Sets the denormals-are-zero and flush-to-zero CPU flags for the PPU. For debugging.",

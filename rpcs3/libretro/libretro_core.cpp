@@ -2734,6 +2734,10 @@ static std::string_view path_leaf(std::string_view path)
 static bool s_pkg_install_only = false;
 static u32 s_pkg_install_frames = 0;
 
+#ifdef RPCS3_UWP
+extern "C" const char* uwp_d3d12_probe_run(); // uwp/d3d12/probe.cpp
+#endif
+
 bool retro_load_game(const struct retro_game_info* game)
 {
 
@@ -2775,6 +2779,22 @@ bool retro_load_game(const struct retro_game_info* game)
     }
 
     game_path = game->path;
+
+#ifdef RPCS3_UWP
+    // uwp/d3d12/PLAN.md phase 0: one measurement before anything else uses the GPU
+    if (get_option_value("rpcs3_xbox_probe", "disabled") == "enabled" && log_cb)
+    {
+        std::string report = uwp_d3d12_probe_run();
+        for (size_t start = 0; start < report.size();)
+        {
+            size_t end = report.find('\n', start);
+            if (end == std::string::npos)
+                end = report.size();
+            log_cb(RETRO_LOG_INFO, "RPCS3: %s\n", report.substr(start, end - start).c_str());
+            start = end + 1;
+        }
+    }
+#endif
 
     // A PKG is installed, not started, as standalone RPCS3 does: the core says
     // where it went and has RetroArch close the content again (retro_run). The

@@ -89,3 +89,23 @@ Checkpoint and stop rule: a clear gain on Uncharted 3. Without one, stop and rep
 ## Status
 
 - 2026-12-12: plan written, branch created.
+- 2026-12-13: phase 0 run on the Series X (app 0.26.346.1642, Minecraft). **The gate is not met.**
+
+  Device (UWP, Game partition): feature level 11_0, shader model 6.4, cache-coherent UMA, resource binding
+  tier 3, typed UAV loads, depth bounds test, wave64 ops, int64; no 16-bit ops, no barycentrics, no ROVs, no
+  render passes, no mesh shaders, no enhanced barriers.
+
+  Round trips, idle GPU, median of 100 (p90 within 10 %):
+
+  | pattern | Direct3D 12 | Dozen |
+  |---|---|---|
+  | fence signal + wait | 1.2 us | 5.6 us |
+  | 256 B buffer copy, wait, map | 44.7 us | 45.6 us |
+  | occlusion query, wait, read | 48.6 us | 57.2 us |
+  | 64x64 target region, wait, map | 79.1 us | 85.4 us |
+  | 1280x720 frame, wait, copy out | 601 us | 624 us |
+
+  Dozen adds almost nothing to one CPU<->GPU round trip. So the cost The Last of Us showed at its syncs is
+  not Dozen's per-sync overhead; it is the GPU work queued ahead of each sync (or the CPU work recording it),
+  which this probe does not measure. A native renderer is not justified by sync cost. Before anything else,
+  where a heavy game's frame goes (RSX thread CPU time vs GPU time vs waiting) has to be measured in game.
