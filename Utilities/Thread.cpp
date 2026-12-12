@@ -3819,8 +3819,85 @@ void thread_ctrl::detect_cpu_layout()
 	}
 }
 
+#ifdef RPCS3_UWP
+// The Xbox gives the app 8 logical CPUs, 4 cores of 2 threads, which the desktop tables below leave alone
+// (8 threads or fewer). With an RPCS3 scheduler chosen, the PPU threads get the last core to themselves,
+// so the PPU main thread never shares it with a busy SPU thread, the RSX threads the core before it, and
+// the SPU threads the others. Threads of no class (compilers, the frontend, Dozen) may run anywhere.
+static u64 uwp_affinity_mask(thread_class group)
+{
+	struct layout
+	{
+		u64 ppu = 0, rsx = 0, spu = 0;
+	};
+
+	static const layout s_layout = []
+	{
+		layout r{};
+		DWORD size = 0;
+		GetLogicalProcessorInformationEx(RelationProcessorCore, nullptr, &size);
+		std::vector<u8> buffer(size);
+
+		if (!size || !GetLogicalProcessorInformationEx(RelationProcessorCore, reinterpret_cast<SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX*>(buffer.data()), &size))
+		{
+			sig_log.error("Xbox thread placement: GetLogicalProcessorInformationEx failed (%s)", fmt::win_error{GetLastError(), nullptr});
+			return r;
+		}
+
+		std::vector<u64> cores;
+
+		for (uptr ptr = reinterpret_cast<uptr>(buffer.data()), end = ptr + size; ptr < end;)
+		{
+			const auto info = reinterpret_cast<SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX*>(ptr);
+
+			if (info->Relationship == RelationProcessorCore && info->Processor.GroupCount && info->Processor.GroupMask[0].Group == 0)
+			{
+				if (const u64 mask = info->Processor.GroupMask[0].Mask & thread_ctrl::get_process_affinity_mask())
+				{
+					cores.push_back(mask);
+				}
+			}
+
+			ptr += info->Size;
+		}
+
+		std::sort(cores.begin(), cores.end());
+
+		if (cores.size() < 3)
+		{
+			return r;
+		}
+
+		r.ppu = cores.back();
+		r.rsx = cores[cores.size() - 2];
+
+		for (usz i = 0; i + 2 < cores.size(); i++)
+		{
+			r.spu |= cores[i];
+		}
+
+		return r;
+	}();
+
+	switch (group)
+	{
+	case thread_class::ppu: return s_layout.ppu;
+	case thread_class::rsx: return s_layout.rsx;
+	case thread_class::spu: return s_layout.spu;
+	default: return 0;
+	}
+}
+#endif
+
 u64 thread_ctrl::get_affinity_mask(thread_class group)
 {
+#ifdef RPCS3_UWP
+	if (const u64 mask = uwp_affinity_mask(group))
+	{
+		return mask;
+	}
+#endif
+
 	detect_cpu_layout();
 
 	if (const auto thread_count = utils::get_thread_count())

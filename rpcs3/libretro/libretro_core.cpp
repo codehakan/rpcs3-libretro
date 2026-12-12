@@ -1276,6 +1276,12 @@ namespace
 #ifdef RPCS3_UWP
             // rpcs3_xbox_perf_log: RPCS3's errors and warnings to the frontend's log too (a stall report, why a
             // game froze), at most 50 lines a second so a warning repeated every draw cannot flood it.
+            // rpcs3_xbox_ppu_profiler: the profiler's results (notices) too, not counted against that limit.
+            if (profiler && log_cb && std::string_view(msg->name) == "profiler")
+            {
+                log_cb(RETRO_LOG_INFO, "RPCS3 %.*s%.*s\n", static_cast<int>(prefix.size()), prefix.data(), static_cast<int>(text.size()), text.data());
+                return;
+            }
             if (!forward || !log_cb || static_cast<logs::level>(msg) > logs::level::warning)
                 return;
             const u64 sec = get_system_time() / 1'000'000;
@@ -1291,6 +1297,7 @@ namespace
         }
 
         bool forward = false;
+        bool profiler = false;
         u64 window = 0;
         u32 sent = 0;
     };
@@ -2782,6 +2789,17 @@ static void uwp_perf_to_log(const rsx::uwp_perf_window& w)
 {
     if (!log_cb)
         return;
+    // Once: where the thread scheduler (rpcs3_thread_scheduler) places the threads, as CPU masks
+    static bool s_placement_logged = false;
+    if (!std::exchange(s_placement_logged, true))
+    {
+        const bool pinned = g_cfg.core.thread_scheduler != thread_scheduler_mode::os;
+        log_cb(RETRO_LOG_INFO, "RPCS3 perf: thread placement %s: process 0x%llx, PPU 0x%llx, RSX 0x%llx, SPU 0x%llx\n",
+            pinned ? "pinned" : "left to the OS", static_cast<unsigned long long>(thread_ctrl::get_process_affinity_mask()),
+            static_cast<unsigned long long>(pinned ? thread_ctrl::get_affinity_mask(thread_class::ppu) : 0),
+            static_cast<unsigned long long>(pinned ? thread_ctrl::get_affinity_mask(thread_class::rsx) : 0),
+            static_cast<unsigned long long>(pinned ? thread_ctrl::get_affinity_mask(thread_class::spu) : 0));
+    }
     // Waits the RSX thread did for the GPU, per frame: occlusion query reads, slow backend local tasks
     // (flushes the PPU asked for), fence waits. The counters run for the whole session; differences here.
     static u64 s_q_us, s_q_n, s_q_hard, s_t_us, s_t_n, s_f_us, s_f_n, s_q_sync;
@@ -2895,6 +2913,8 @@ bool retro_load_game(const struct retro_game_info* game)
     }
     rsx::g_uwp_perf_sink = get_option_value("rpcs3_xbox_perf_log", "disabled") == "enabled" ? uwp_perf_to_log : nullptr;
     g_libretro_logs.forward = rsx::g_uwp_perf_sink != nullptr;
+    g_libretro_logs.profiler = get_option_value("rpcs3_xbox_ppu_profiler", "disabled") == "enabled";
+    g_cfg.core.ppu_prof.set(g_libretro_logs.profiler);
     if (rsx::g_uwp_perf_sink && !system_dir.empty())
         uwp_gpu_profile_enable((system_dir + "/rpcs3/gpu_lists.csv").c_str());
 #endif

@@ -2,6 +2,11 @@
 
 What changed in the libretro core of this fork, newest first. Changes that come with a merge of upstream RPCS3 are in upstream's own history; a merge is noted here with the upstream build it brought in.
 
+## December 2026
+
+- Xbox: the two RPCS3 thread schedulers of the Thread Scheduler option now place the threads on the Xbox's cores. The PPU threads get the last core to themselves, the RSX threads the core before it, and the SPU threads the others. None of RPCS3's desktop layouts applies to the app's 8 logical CPUs, so until now the threads went wherever the system put them. Uncharted 3 is limited by its PPU main thread, which shared a core with busy SPU threads. The gain is not measured yet; Operating System stays the default.
+- Xbox: a debug option, Xbox: PPU Profiler, turns on RPCS3's PPU profiler and writes its results to the frontend's log every minute: the game code the PPU threads run most and the system calls they wait in. With the Performance Log, the log also says once where the threads were placed.
+
 ## November 2026
 
 - Use Re-BAR Memory for GPU Uploads is off by default, as RPCS3's own setting is; it was on, and its description said RPCS3 had it on too. A frontend that answered the core's options got Re-BAR uploads without asking for them.
