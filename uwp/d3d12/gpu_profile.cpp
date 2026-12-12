@@ -18,7 +18,9 @@
 #include <cstdio>
 #include <cstring>
 #include <mutex>
+#include <algorithm>
 #include <string>
+#include <vector>
 
 namespace
 {
@@ -40,6 +42,9 @@ namespace
 	{
 		unsigned counts[op_count];
 		unsigned long long closed_us; // 0 while recording
+		long long submit_qpc;         // when ExecuteCommandLists took it (QPC ticks), 0 if not seen
+		unsigned long long cal_gpu, cal_cpu; // clock calibration taken at that submit (GPU ticks, QPC ticks)
+		void* queue;                         // the queue it was executed on
 		bool reported;
 	};
 
@@ -50,6 +55,7 @@ namespace
 	constexpr unsigned k_lists = 1024;
 	std::atomic<void*> g_list_keys[k_lists];
 	std::atomic<int> g_list_slot[k_lists];
+	std::atomic<int> g_list_closed[k_lists]; // the slot the list last closed, for ExecuteCommandLists
 
 	std::mutex g_lock;
 	bool g_enabled = false, g_patched = false, g_ready = false;
@@ -62,6 +68,119 @@ namespace
 	double g_ticks_per_us = 0;
 
 	ID3D12GraphicsCommandListVtbl g_orig; // copy of the original entries
+	ID3D12CommandQueue* g_queue = nullptr; // Dozen's direct queue, for clock calibration
+	decltype(ID3D12CommandQueueVtbl::ExecuteCommandLists) g_orig_execute = nullptr;
+	double g_qpc_per_us = 0;
+
+	std::atomic<int>* closed_entry(void* list);
+
+	// Queue-level traffic per window: lists executed, waits enqueued and how many of them had to block (the fence
+	// was behind at enqueue), and for those, how long until some queue enqueued the matching Signal on the CPU.
+	struct queue_stat
+	{
+		void* queue;
+		std::atomic<unsigned> lists, waits, blocking, signals;
+	};
+	queue_stat g_qstats[8];
+	std::atomic<unsigned> g_qstat_count{0};
+	decltype(ID3D12CommandQueueVtbl::Wait) g_orig_wait = nullptr;
+	decltype(ID3D12CommandQueueVtbl::Signal) g_orig_signal = nullptr;
+
+	queue_stat* qstat(void* q)
+	{
+		const unsigned n = g_qstat_count.load();
+		for (unsigned i = 0; i < n; i++)
+			if (g_qstats[i].queue == q)
+				return &g_qstats[i];
+		std::lock_guard lock(g_lock);
+		for (unsigned i = 0; i < g_qstat_count.load(); i++)
+			if (g_qstats[i].queue == q)
+				return &g_qstats[i];
+		if (g_qstat_count.load() >= 8)
+			return nullptr;
+		queue_stat& s = g_qstats[g_qstat_count.load()];
+		s.queue = q;
+		g_qstat_count++;
+		return &s;
+	}
+
+	// Blocking waits: fence and value, enqueue time; matched by a later Signal of that fence to >= value
+	struct pending_wait
+	{
+		void* fence;
+		UINT64 value;
+		long long at;
+		void* queue;
+	};
+	std::mutex g_wait_lock;
+	std::vector<pending_wait> g_pending;
+	std::vector<double> g_wait_lags;      // us from a blocking wait's enqueue to its signal's enqueue
+	std::atomic<unsigned> g_unmatched{0}; // blocking waits whose signal never came through a hooked queue
+
+	long long qpc_now()
+	{
+		LARGE_INTEGER t;
+		QueryPerformanceCounter(&t);
+		return t.QuadPart;
+	}
+
+	HRESULT STDMETHODCALLTYPE h_wait(ID3D12CommandQueue* q, ID3D12Fence* f, UINT64 v)
+	{
+		if (queue_stat* st = qstat(q))
+		{
+			st->waits++;
+			if (f && f->lpVtbl->GetCompletedValue(f) < v)
+			{
+				st->blocking++;
+				std::lock_guard lock(g_wait_lock);
+				if (g_pending.size() < 4096)
+					g_pending.push_back({f, v, qpc_now(), q});
+			}
+		}
+		return g_orig_wait(q, f, v);
+	}
+
+	HRESULT STDMETHODCALLTYPE h_signal(ID3D12CommandQueue* q, ID3D12Fence* f, UINT64 v)
+	{
+		if (queue_stat* st = qstat(q))
+			st->signals++;
+		{
+			std::lock_guard lock(g_wait_lock);
+			if (!g_pending.empty())
+			{
+				const long long now = qpc_now();
+				for (std::size_t i = 0; i < g_pending.size();)
+					if (g_pending[i].fence == f && v >= g_pending[i].value)
+					{
+						if (g_qpc_per_us > 0 && g_wait_lags.size() < 65536)
+							g_wait_lags.push_back((now - g_pending[i].at) / g_qpc_per_us);
+						g_pending[i] = g_pending.back();
+						g_pending.pop_back();
+					}
+					else
+						i++;
+			}
+		}
+		return g_orig_signal(q, f, v);
+	}
+
+	void STDMETHODCALLTYPE h_execute(ID3D12CommandQueue* q, UINT n, ID3D12CommandList* const* lists)
+	{
+		if (queue_stat* st = qstat(q))
+			st->lists += n;
+		LARGE_INTEGER t;
+		QueryPerformanceCounter(&t);
+		// Calibrated at every submit: the GPU clock and QPC drift apart by tens of microseconds a second here
+		UINT64 cg = 0, cc = 0;
+		if (g_ready && g_queue)
+			g_queue->lpVtbl->GetClockCalibration(g_queue, &cg, &cc);
+		if (g_ready)
+			for (UINT k = 0; k < n; k++)
+				if (auto* c = closed_entry(lists[k]); c)
+					if (const int i = c->load(); i >= 0)
+						g_slots[i].submit_qpc = t.QuadPart, g_slots[i].cal_gpu = cg, g_slots[i].cal_cpu = cc, g_slots[i].queue = q;
+		g_orig_execute(q, n, lists);
+	}
 
 	unsigned long long now_us()
 	{
@@ -85,10 +204,18 @@ namespace
 				if (!insert)
 					return nullptr;
 				g_list_slot[i].store(-1);
+				g_list_closed[i].store(-1);
 				g_list_keys[i].store(list, std::memory_order_release);
 				return reinterpret_cast<int*>(&g_list_slot[i]);
 			}
 		}
+		return nullptr;
+	}
+
+	std::atomic<int>* closed_entry(void* list)
+	{
+		if (int* s = find(list, false))
+			return &g_list_closed[reinterpret_cast<std::atomic<int>*>(s) - g_list_slot];
 		return nullptr;
 	}
 
@@ -133,6 +260,8 @@ namespace
 				g_orig.ResolveQueryData(list, g_heap, D3D12_QUERY_TYPE_TIMESTAMP, 2 * i, 2, g_readback, 16ull * i);
 				g_slots[i].closed_us = now_us();
 				*s = -1;
+				if (auto* c = closed_entry(list))
+					c->store(static_cast<int>(i));
 			}
 		}
 		return g_orig.Close(list);
@@ -229,14 +358,16 @@ namespace
 		cq.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
 		ID3D12CommandQueue* queue = nullptr;
 		UINT64 freq = 0;
+		if (g_queue) // Dozen's, taken when the device made it; otherwise a short-lived one of our own
+			g_queue->lpVtbl->GetTimestampFrequency(g_queue, &freq);
 		void* mapped = nullptr;
 		const bool ok =
 			SUCCEEDED(dev->lpVtbl->CreateQueryHeap(dev, &qd, IID_ID3D12QueryHeap, reinterpret_cast<void**>(&g_heap))) &&
 			SUCCEEDED(dev->lpVtbl->CreateCommittedResource(dev, &hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
 				IID_ID3D12Resource, reinterpret_cast<void**>(&g_readback))) &&
 			SUCCEEDED(g_readback->lpVtbl->Map(g_readback, 0, nullptr, &mapped)) &&
-			SUCCEEDED(dev->lpVtbl->CreateCommandQueue(dev, &cq, IID_ID3D12CommandQueue, reinterpret_cast<void**>(&queue))) &&
-			SUCCEEDED(queue->lpVtbl->GetTimestampFrequency(queue, &freq)) && freq;
+			(freq || (SUCCEEDED(dev->lpVtbl->CreateCommandQueue(dev, &cq, IID_ID3D12CommandQueue, reinterpret_cast<void**>(&queue))) &&
+				SUCCEEDED(queue->lpVtbl->GetTimestampFrequency(queue, &freq)))) && freq;
 		if (queue)
 			queue->lpVtbl->Release(queue);
 		dev->lpVtbl->Release(dev);
@@ -306,6 +437,33 @@ extern "C" void uwp_gpu_profile_list_created(void* obj, int open)
 		begin(list);
 }
 
+// From uwp_d3d12_watch.cpp for every command queue the device creates: the first direct one is Dozen's
+extern "C" void uwp_gpu_profile_queue_created(void* obj)
+{
+	// No g_lock here: make_resources() creates a queue of its own while holding it, and that lands here too.
+	auto* q = static_cast<ID3D12CommandQueue*>(obj);
+	static std::atomic<bool> taken{false};
+	if (!g_enabled || taken.load())
+		return;
+	D3D12_COMMAND_QUEUE_DESC d;
+	q->lpVtbl->GetDesc(q, &d);
+	if (d.Type != D3D12_COMMAND_LIST_TYPE_DIRECT || taken.exchange(true))
+		return;
+	// Kept alive: the first direct queue can be a short-lived one (the calibration and the timestamp rate are
+	// the same on every direct queue of the device; ExecuteCommandLists is hooked for all of them).
+	q->lpVtbl->AddRef(q);
+	g_queue = q;
+	g_orig_execute = q->lpVtbl->ExecuteCommandLists;
+	patch(reinterpret_cast<void**>(&q->lpVtbl->ExecuteCommandLists), reinterpret_cast<void*>(&h_execute));
+	g_orig_wait = q->lpVtbl->Wait;
+	g_orig_signal = q->lpVtbl->Signal;
+	patch(reinterpret_cast<void**>(&q->lpVtbl->Wait), reinterpret_cast<void*>(&h_wait));
+	patch(reinterpret_cast<void**>(&q->lpVtbl->Signal), reinterpret_cast<void*>(&h_signal));
+	LARGE_INTEGER f;
+	QueryPerformanceFrequency(&f);
+	g_qpc_per_us = f.QuadPart / 1e6;
+}
+
 // Every 10 s (the RSX performance window): sums the lists the GPU has finished. secs is the window's length.
 extern "C" void uwp_gpu_profile_report(char* out, std::size_t size, double secs, unsigned frames)
 {
@@ -316,6 +474,12 @@ extern "C" void uwp_gpu_profile_report(char* out, std::size_t size, double secs,
 		return;
 	}
 	const unsigned long long done_before = now_us() - 500'000; // closed half a second ago: executed by now
+	// GPU clock -> QPC: queue delay = when the GPU started the list minus when ExecuteCommandLists took it
+	UINT64 cal_gpu = 0, cal_cpu = 0;
+	const bool calibrated = g_queue && g_qpc_per_us > 0 && SUCCEEDED(g_queue->lpVtbl->GetClockCalibration(g_queue, &cal_gpu, &cal_cpu));
+	std::vector<double> delays, execs;
+	struct per_queue { void* q; std::vector<double> delays; double gpu_us; unsigned lists; };
+	std::vector<per_queue> pq;
 	unsigned long long counts[op_count] = {};
 	double gpu_us = 0, gpu_us_no_draw = 0, longest = 0;
 	unsigned lists = 0, lists_no_draw = 0;
@@ -333,6 +497,17 @@ extern "C" void uwp_gpu_profile_report(char* out, std::size_t size, double secs,
 			continue;
 		lists++;
 		gpu_us += us;
+		execs.push_back(us);
+		if (s.submit_qpc && s.cal_cpu)
+		{
+			const double start_qpc = static_cast<double>(s.cal_cpu) + (static_cast<double>(t0) - static_cast<double>(s.cal_gpu)) / g_ticks_per_us * g_qpc_per_us;
+			const double d = (start_qpc - static_cast<double>(s.submit_qpc)) / g_qpc_per_us;
+			delays.push_back(d);
+			auto it = std::find_if(pq.begin(), pq.end(), [&](const per_queue& e) { return e.q == s.queue; });
+			if (it == pq.end())
+				it = pq.insert(pq.end(), per_queue{s.queue, {}, 0, 0});
+			it->delays.push_back(d), it->gpu_us += us, it->lists++;
+		}
 		longest = us > longest ? us : longest;
 		const bool draws = s.counts[op_draw] + s.counts[op_draw_indexed] + s.counts[op_indirect];
 		if (!draws)
@@ -355,4 +530,40 @@ extern "C" void uwp_gpu_profile_report(char* out, std::size_t size, double secs,
 	for (unsigned k = 0; k < op_count && n > 0 && static_cast<std::size_t>(n) < size; k++)
 		if (counts[k])
 			n += std::snprintf(out + n, size - n, " %s %.1f,", op_names[k], counts[k] / fr);
+	const auto pct = [](std::vector<double>& v, double p) { return v.empty() ? 0. : v[std::min(v.size() - 1, static_cast<std::size_t>(v.size() * p))]; };
+	std::sort(delays.begin(), delays.end());
+	std::sort(execs.begin(), execs.end());
+	double delay_sum = 0;
+	for (double d : delays)
+		delay_sum += d;
+	if (n > 0 && static_cast<std::size_t>(n) < size)
+		n += std::snprintf(out + n, size - n, " | per list: GPU start after submit median %.0f us, p90 %.0f us, mean %.0f us (%zu lists%s); GPU run median %.0f us, p90 %.0f us",
+			pct(delays, .5), pct(delays, .9), delays.empty() ? 0. : delay_sum / delays.size(), delays.size(), calibrated ? "" : ", no clock calibration",
+			pct(execs, .5), pct(execs, .9));
+	for (per_queue& e : pq)
+	{
+		std::sort(e.delays.begin(), e.delays.end());
+		int qi = -1;
+		for (unsigned i = 0; i < g_qstat_count.load(); i++)
+			if (g_qstats[i].queue == e.q)
+				qi = static_cast<int>(i);
+		if (n > 0 && static_cast<std::size_t>(n) < size)
+			n += std::snprintf(out + n, size - n, " | queue %d timed: %.1f lists/frame, GPU %.2f ms/frame, start after submit median %.0f us, p90 %.0f us, max %.0f us",
+				qi, e.lists / fr, e.gpu_us / fr / 1000., pct(e.delays, .5), pct(e.delays, .9), e.delays.empty() ? 0. : e.delays.back());
+	}
+	// Queues: lists, waits (blocking), signals per frame each; then the blocking waits' lag to their signal
+	for (unsigned i = 0; i < g_qstat_count.load() && n > 0 && static_cast<std::size_t>(n) < size; i++)
+	{
+		queue_stat& q = g_qstats[i];
+		n += std::snprintf(out + n, size - n, " | queue %u: %.1f lists, %.1f waits (%.1f blocking), %.1f signals per frame", i,
+			q.lists.exchange(0) / fr, q.waits.exchange(0) / fr, q.blocking.exchange(0) / fr, q.signals.exchange(0) / fr);
+	}
+	{
+		std::lock_guard wl(g_wait_lock);
+		std::sort(g_wait_lags.begin(), g_wait_lags.end());
+		if (n > 0 && static_cast<std::size_t>(n) < size)
+			n += std::snprintf(out + n, size - n, " | blocking waits signalled after: median %.0f us, p90 %.0f us, max %.0f us (%zu), still pending %zu",
+				pct(g_wait_lags, .5), pct(g_wait_lags, .9), g_wait_lags.empty() ? 0. : g_wait_lags.back(), g_wait_lags.size(), g_pending.size());
+		g_wait_lags.clear();
+	}
 }

@@ -3048,6 +3048,7 @@ namespace vk
 {
 	// Occlusion query reads that RSX waited for (rpcs3_xbox_perf_log): calls, wall time, and how many forced a hard sync
 	atomic_t<u64> g_uwp_query_wait_us{0}, g_uwp_query_waits{0}, g_uwp_query_hard_syncs{0};
+	atomic_t<u64> g_uwp_query_sync_us{0}; // of the wait: data.sync() (the submit of the query's chunk); the rest is the result spin
 }
 #endif
 
@@ -3084,7 +3085,13 @@ void VKGSRender::get_occlusion_query_result(rsx::reports::occlusion_query_info* 
 			busy_wait();
 		}
 
+#ifdef RPCS3_UWP
+		const u64 uwp_sync_start = get_system_time();
+#endif
 		data.sync();
+#ifdef RPCS3_UWP
+		vk::g_uwp_query_sync_us += get_system_time() - uwp_sync_start;
+#endif
 
 		// Gather data
 		for (const auto occlusion_id : data.indices)

@@ -148,4 +148,18 @@ Checkpoint and stop rule: a clear gain on Uncharted 3. Without one, stop and rep
   read strategy, thread wake-up latency), not in the renderer.
 - The game froze on its title screen about two minutes in on all three runs (no flips after that, 3.5-3.8 GB in
   use of 5 GB). Not looked into yet.
+- 2026-12-13, closing: where the time really went (runs on the Series X with `rpcs3_xbox_perf_log`, the GPU
+  profile with per-queue start delays, queue wait/signal tracing, and remote input from the app).
+  1. Double-buffered presentation in the app (2 buffers, frame latency 2): 1 in 10 GPU submissions waited
+     ~16 ms for a vblank. The app now uses 3 buffers and frame latency 1; the waits are gone.
+  2. CPU starvation, the main cause: the app gets 8 logical processors and spinning SPU threads starved
+     everything else, including the threads that submit GPU work. With `rpcs3_max_spurs_threads=3` and
+     `rpcs3_spu_loop_detection=enabled` an occlusion query round trip fell from ~1 ms to 0.01-0.1 ms, the
+     title screen from 5-8 to 22-25 fps, and the freeze two minutes in disappeared.
+  3. In game ~200 occlusion queries are read per frame; `rpcs3_zcull_accuracy=approximate` stops waiting on
+     them (3-4 -> 15.5 fps in the chapter 1 bar fight). `relaxed` loses the D3D12 device on Dozen.
+  4. Pipelines take 0.1-2 s each to create through Dozen; `async_interpreter` keeps frames going meanwhile.
+  5. Left: the game's main PPU thread at ~95 % of a core (Zen 2). The GPU is busy ~13 %.
+  The libretro pause watchdog paused heavy frames at 100 ms; on the Xbox it now waits 1.5 s (cherry-picked
+  to `xbox-emulator`). This branch keeps the measuring tools (probe, perf log, GPU profile) for later work.
 

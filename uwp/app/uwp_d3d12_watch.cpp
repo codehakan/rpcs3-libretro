@@ -18,6 +18,7 @@
 extern "C" void* uwp_lazy_lookup(const wchar_t* dll, const char* name);
 #ifdef LIBRETRO_CORE
 extern "C" void uwp_gpu_profile_list_created(void* list, int open); // uwp/d3d12/gpu_profile.cpp
+extern "C" void uwp_gpu_profile_queue_created(void* queue);
 #endif
 
 namespace
@@ -335,6 +336,16 @@ namespace
 		return hr;
 	}
 
+#ifdef LIBRETRO_CORE
+	HRESULT STDMETHODCALLTYPE h_cmd_queue(ID3D12Device* dev, const D3D12_COMMAND_QUEUE_DESC* desc, REFIID riid, void** out)
+	{
+		const HRESULT hr = g_orig->CreateCommandQueue(dev, desc, riid, out);
+		if (SUCCEEDED(hr) && out && *out)
+			uwp_gpu_profile_queue_created(*out);
+		return hr;
+	}
+
+#endif
 	HRESULT STDMETHODCALLTYPE h_query_heap(ID3D12Device* dev, const D3D12_QUERY_HEAP_DESC* desc, REFIID riid, void** out)
 	{
 		const HRESULT hr = g_orig->CreateQueryHeap(dev, desc, riid, out);
@@ -386,6 +397,9 @@ extern "C" void uwp_d3d12_watch_install()
 	hook(vt->CreateCommandAllocator, &h_cmd_alloc);
 	hook(vt->CreateCommandList, &h_cmd_list);
 	hook(vt->CreateQueryHeap, &h_query_heap);
+#ifdef LIBRETRO_CORE
+	hook(vt->CreateCommandQueue, &h_cmd_queue);
+#endif
 
 	// Later interface versions extend the same vtable; only touch the entries the device implements.
 	unsigned version = 0;

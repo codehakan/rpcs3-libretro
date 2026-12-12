@@ -253,6 +253,11 @@ static void stop_pause_watchdog()
     s_last_retro_run_us.store(0);
 }
 
+#ifdef RPCS3_UWP
+// rpcs3_xbox_perf_log: watchdog pauses, and gaps between retro_run calls of 100 ms or more (the frontend's own stalls)
+static atomic_t<u64> g_uwp_watchdog_pauses{0}, g_uwp_run_gaps{0}, g_uwp_run_gap_max_us{0};
+#endif
+
 static void start_pause_watchdog()
 {
     if (s_pause_watchdog_running.exchange(true))
@@ -264,7 +269,14 @@ static void start_pause_watchdog()
 
     s_pause_watchdog_thread = std::thread([]()
     {
+#ifdef RPCS3_UWP
+        // The Xbox app stops calling retro_run for as long as its pause panel is open, far longer than this. At
+        // 100 ms the watchdog also paused heavy scenes whose frames take that long by themselves (Uncharted 3's
+        // title screen at 5-8 fps): 7-10 pauses in the 10 s before each of its freezes, on every run.
+        constexpr long long pause_threshold_us = 1'500'000;
+#else
         constexpr long long pause_threshold_us = 100'000;
+#endif
         constexpr long long resume_threshold_us = 40'000;
 
         while (!s_pause_watchdog_stop.load())
@@ -289,6 +301,9 @@ static void start_pause_watchdog()
             {
                 if (!s_paused_by_watchdog.load() && Emu.IsRunning())
                 {
+#ifdef RPCS3_UWP
+                    g_uwp_watchdog_pauses++;
+#endif
                     Emu.Pause(false, false);
                     s_paused_by_watchdog.store(true);
                 }
@@ -1256,10 +1271,28 @@ namespace
 {
     struct libretro_log_listener : public logs::listener
     {
-        void log(u64 /*stamp*/, const logs::message& /*msg*/, std::string_view /*prefix*/, std::string_view /*text*/) override
+        void log(u64 /*stamp*/, const logs::message& msg, std::string_view prefix, std::string_view text) override
         {
-            // Logging disabled
+#ifdef RPCS3_UWP
+            // rpcs3_xbox_perf_log: RPCS3's errors and warnings to the frontend's log too (a stall report, why a
+            // game froze), at most 50 lines a second so a warning repeated every draw cannot flood it.
+            if (!forward || !log_cb || static_cast<logs::level>(msg) > logs::level::warning)
+                return;
+            const u64 sec = get_system_time() / 1'000'000;
+            if (sec != window)
+                window = sec, sent = 0;
+            if (++sent > 50)
+                return;
+            log_cb(static_cast<logs::level>(msg) == logs::level::warning ? RETRO_LOG_WARN : RETRO_LOG_ERROR, "RPCS3 %.*s%.*s\n",
+                static_cast<int>(prefix.size()), prefix.data(), static_cast<int>(text.size()), text.data());
+#else
+            static_cast<void>(msg), static_cast<void>(prefix), static_cast<void>(text);
+#endif
         }
+
+        bool forward = false;
+        u64 window = 0;
+        u32 sent = 0;
     };
 
     libretro_log_listener g_libretro_logs;
@@ -2742,7 +2775,7 @@ extern "C" const char* uwp_d3d12_probe_run(); // uwp/d3d12/probe.cpp
 // while it runs. Called on the RSX thread.
 extern "C" void uwp_gpu_profile_enable(const char* csv_path);                                   // uwp/d3d12/gpu_profile.cpp
 extern "C" void uwp_gpu_profile_report(char* out, std::size_t size, double secs, unsigned frames);
-namespace vk { extern atomic_t<u64> g_uwp_query_wait_us, g_uwp_query_waits, g_uwp_query_hard_syncs, g_uwp_fence_wait_us, g_uwp_fence_waits; }
+namespace vk { extern atomic_t<u64> g_uwp_query_sync_us, g_uwp_query_wait_us, g_uwp_query_waits, g_uwp_query_hard_syncs, g_uwp_fence_wait_us, g_uwp_fence_waits; }
 namespace rsx { extern atomic_t<u64> g_uwp_local_task_us, g_uwp_local_tasks; }
 
 static void uwp_perf_to_log(const rsx::uwp_perf_window& w)
@@ -2751,7 +2784,8 @@ static void uwp_perf_to_log(const rsx::uwp_perf_window& w)
         return;
     // Waits the RSX thread did for the GPU, per frame: occlusion query reads, slow backend local tasks
     // (flushes the PPU asked for), fence waits. The counters run for the whole session; differences here.
-    static u64 s_q_us, s_q_n, s_q_hard, s_t_us, s_t_n, s_f_us, s_f_n;
+    static u64 s_q_us, s_q_n, s_q_hard, s_t_us, s_t_n, s_f_us, s_f_n, s_q_sync;
+    const u64 q_sync = vk::g_uwp_query_sync_us;
     const u64 q_us = vk::g_uwp_query_wait_us, q_n = vk::g_uwp_query_waits, q_hard = vk::g_uwp_query_hard_syncs;
     const u64 t_us = rsx::g_uwp_local_task_us, t_n = rsx::g_uwp_local_tasks, f_us = vk::g_uwp_fence_wait_us, f_n = vk::g_uwp_fence_waits;
     const f64 fr = std::max<u32>(w.frames, 1);
@@ -2762,6 +2796,10 @@ static void uwp_perf_to_log(const rsx::uwp_perf_window& w)
             (f_n - s_f_n) / fr, (f_us - s_f_us) / fr / 1000.,
             q_n > s_q_n ? 1. * (q_us - s_q_us) / (q_n - s_q_n) : 0., t_n > s_t_n ? 1. * (t_us - s_t_us) / (t_n - s_t_n) : 0.,
             f_n > s_f_n ? 1. * (f_us - s_f_us) / (f_n - s_f_n) : 0.);
+    if (s_q_n && q_n >= s_q_n)
+        log_cb(RETRO_LOG_INFO, "RPCS3 perf:   of the query waits: submitting the chunk %.2f ms/frame, waiting for the result %.2f ms/frame\n",
+            (q_sync - s_q_sync) / fr / 1000., ((q_us - s_q_us) - (q_sync - s_q_sync)) / fr / 1000.);
+    s_q_sync = q_sync;
     s_q_us = q_us, s_q_n = std::max<u64>(q_n, 1), s_q_hard = q_hard, s_t_us = t_us, s_t_n = t_n, s_f_us = f_us, s_f_n = f_n;
     f64 ppu_total = 0, spu_total = 0;
     std::string ppu, spu;
@@ -2787,6 +2825,9 @@ static void uwp_perf_to_log(const rsx::uwp_perf_window& w)
         uwp_gpu_profile_report(gpu, sizeof(gpu), w.secs, w.frames);
         log_cb(RETRO_LOG_INFO, "RPCS3 perf:   %s\n", gpu);
     }
+    log_cb(RETRO_LOG_INFO, "RPCS3 perf:   frontend: %llu gaps >= 100 ms between retro_run calls (longest %.0f ms), %llu watchdog pauses\n",
+        static_cast<unsigned long long>(g_uwp_run_gaps.exchange(0)), g_uwp_run_gap_max_us.exchange(0) / 1000.,
+        static_cast<unsigned long long>(g_uwp_watchdog_pauses.exchange(0)));
     log_cb(RETRO_LOG_INFO, "RPCS3 perf:   PPU %.0f%% of one core:%s\n", ppu_total, ppu.c_str());
     log_cb(RETRO_LOG_INFO, "RPCS3 perf:   SPU %.0f%% of one core:%s\n", spu_total, spu.c_str());
     for (const rsx::uwp_perf_stutter& t : w.stutters)
@@ -2853,6 +2894,7 @@ bool retro_load_game(const struct retro_game_info* game)
         }
     }
     rsx::g_uwp_perf_sink = get_option_value("rpcs3_xbox_perf_log", "disabled") == "enabled" ? uwp_perf_to_log : nullptr;
+    g_libretro_logs.forward = rsx::g_uwp_perf_sink != nullptr;
     if (rsx::g_uwp_perf_sink && !system_dir.empty())
         uwp_gpu_profile_enable((system_dir + "/rpcs3/gpu_lists.csv").c_str());
 #endif
@@ -3381,6 +3423,13 @@ void retro_run(void)
     s_run_counter++;
 
     // Update watchdog timestamp.
+#ifdef RPCS3_UWP
+    if (const long long prev = s_last_retro_run_us.load(), now = lr_now_us(); prev && now - prev >= 100'000)
+    {
+        g_uwp_run_gaps++;
+        g_uwp_run_gap_max_us.fetch_op([&](u64& v) { v = std::max<u64>(v, now - prev); });
+    }
+#endif
     s_last_retro_run_us.store(lr_now_us());
 #ifdef HAVE_VULKAN
     vk::libretro::frontend_ran();
