@@ -4,6 +4,8 @@ What changed in the libretro core of this fork, newest first. Changes that come 
 
 ## December 2026
 
+- Less memory for a game with a large SPU cache: the copy of each SPU program RPCS3 keeps beside its compiled code kept room for 10000 instructions (40 KB), while most programs are a few dozen. Uncharted 3's 17020 cached programs held 680 MB that way. On the Xbox, which closes a game that passes 5 GB, Uncharted 3 was closed while loading a chapter; its first chapter now runs at 3.9 GB instead of 4.6 GB.
+- Xbox: the log says where the memory is as it grows: every 128 MB more, the guest's memory, the biggest allocations, the rest by size, and how much the heaps have allocated and committed. The Xbox closes an app at its limit without a word, and the frontend could only say how much memory there was.
 - Xbox: the pause watchdog (which pauses the game when the frontend stops calling retro_run, as for a menu) waits 1.5 s instead of 100 ms. Heavy scenes whose frames take longer than 100 ms by themselves were paused and resumed many times a second: Uncharted 3's title screen at 5-8 fps, 7-10 times in 10 s. The Xbox app's pause panel keeps retro_run from running far longer than that.
 
 ## November 2026

@@ -1405,6 +1405,10 @@ spu_item* spu_runtime::add_empty(spu_program&& data)
 		return nullptr;
 	}
 
+	// analyse() reserves room for 10000 instructions (40 KB), and programs are mostly a few dozen; kept with that
+	// room, the 17020 programs of Uncharted 3's SPU cache held 680 MB of memory they did not use.
+	data.data.shrink_to_fit();
+
 	// Store previous item if already added
 	spu_item* prev = nullptr;
 

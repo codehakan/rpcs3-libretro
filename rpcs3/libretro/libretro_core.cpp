@@ -32,6 +32,7 @@
 #include "Emu/Cell/PPUThread.h"
 #ifdef RPCS3_UWP
 #include "Emu/RSX/uwp_rsx_sampler.h"
+#include "util/dyn_lib.hpp"
 #endif
 #include "Emu/Io/Null/null_camera_handler.h"
 #include "Emu/Io/Null/null_music_handler.h"
@@ -409,6 +410,107 @@ static void libretro_check_frame_stall(bool new_frame)
     s_report_us = now;
     s_reported = true;
 }
+
+#ifdef RPCS3_UWP
+// The Xbox closes an app that passes its memory limit (5 GB for a game) without a word, and the frontend can only
+// tell how much memory there is, not what holds it: Uncharted 3 was closed while loading a chapter, at 4.8 GB.
+// Every 5 s, once the committed memory has grown by 128 MB since the last report, say where it is: the guest's
+// memory, the biggest private allocations (JIT areas, Vulkan/D3D12 heaps, large buffers), the rest of the private
+// memory by size, how much the process heaps have allocated and committed, and how much is in mapped views and images.
+static void libretro_report_memory()
+{
+    static u64 s_check_us = 0, s_reported = 0;
+    const u64 now = get_system_time();
+    if (now - s_check_us < 5'000'000)
+        return;
+    s_check_us = now;
+
+    struct allocation
+    {
+        uptr base;
+        u64 reserved, committed;
+        DWORD type;
+    };
+    std::vector<allocation> allocations;
+    u64 by_type[3]{}; // MEM_PRIVATE, MEM_MAPPED, MEM_IMAGE
+    u64 guest = 0;
+    MEMORY_BASIC_INFORMATION mem;
+    for (uptr addr = 0x10000; ::VirtualQuery(reinterpret_cast<void*>(addr), &mem, sizeof(mem)); addr = reinterpret_cast<uptr>(mem.BaseAddress) + mem.RegionSize)
+    {
+        if (mem.State == MEM_FREE)
+            continue;
+
+        // An allocation's regions follow one another, so they are grouped by its base as they come.
+        const uptr base = reinterpret_cast<uptr>(mem.AllocationBase);
+        if (allocations.empty() || allocations.back().base != base)
+            allocations.push_back({base, 0, 0, mem.Type});
+        allocations.back().reserved += mem.RegionSize;
+
+        if (mem.State != MEM_COMMIT)
+            continue;
+
+        allocations.back().committed += mem.RegionSize;
+        by_type[mem.Type == MEM_PRIVATE ? 0 : mem.Type == MEM_MAPPED ? 1 : 2] += mem.RegionSize;
+        if (base >= reinterpret_cast<uptr>(vm::g_base_addr) && base < reinterpret_cast<uptr>(vm::g_stat_addr) + 0x1'0000'0000)
+            guest += mem.RegionSize;
+    }
+
+    const u64 total = by_type[0] + by_type[1];
+    if (total < s_reported + (128ull << 20))
+        return;
+    s_reported = total;
+
+    std::sort(allocations.begin(), allocations.end(), [](const allocation& a, const allocation& b) { return a.committed > b.committed; });
+    // The rest by size: the heap's own segments, large heap blocks and big buffers look different there
+    static constexpr u64 c_sizes[] = {1ull << 20, 4ull << 20, 16ull << 20, ~0ull};
+    u64 rest[4]{};
+    usz rest_count[4]{}, listed = 0;
+    std::string biggest;
+    for (const allocation& a : allocations)
+    {
+        if (a.type != MEM_PRIVATE)
+            continue;
+        if (a.committed >= (8ull << 20) && listed < 16)
+        {
+            fmt::append(biggest, " %llx:%llu/%lluM", a.base, a.committed >> 20, a.reserved >> 20), listed++;
+            continue;
+        }
+        const usz i = std::find_if(std::begin(c_sizes), std::end(c_sizes), [&](u64 size) { return a.committed < size; }) - std::begin(c_sizes);
+        rest[i] += a.committed, rest_count[i]++;
+    }
+
+    // What the process heaps hold committed against what is allocated in them: the difference is free space
+    // the heap kept. Looked up at run time, as the Xbox's kernel32 lacks them (the core failed to load with
+    // them imported).
+    using get_heaps_t = DWORD(WINAPI*)(DWORD, PHANDLE);
+    using heap_summary_t = BOOL(WINAPI*)(HANDLE, DWORD, LPHEAP_SUMMARY);
+    const auto find = [](const char* name)
+    {
+        void* f = utils::get_proc_address("kernelbase.dll", name);
+        return f ? f : utils::get_proc_address("kernel32.dll", name);
+    };
+    static const auto s_get_heaps = reinterpret_cast<get_heaps_t>(find("GetProcessHeaps"));
+    static const auto s_heap_summary = reinterpret_cast<heap_summary_t>(find("HeapSummary"));
+    HANDLE heaps[64];
+    const DWORD heap_count = s_get_heaps && s_heap_summary ? std::min<DWORD>(s_get_heaps(64, heaps), 64) : 0;
+    u64 heap_allocated = 0, heap_committed = 0;
+    for (DWORD i = 0; i < heap_count; i++)
+    {
+        HEAP_SUMMARY summary{};
+        summary.cb = sizeof(summary);
+        if (s_heap_summary(heaps[i], 0, &summary))
+            heap_allocated += summary.cbAllocated, heap_committed += summary.cbCommitted;
+    }
+
+    const std::string line = fmt::format("UWP memory: private %llu MB, mapped %llu MB (guest views %llu MB), image %llu MB | %u heaps: %llu MB allocated, %llu MB committed"
+        " | other private allocations under 1/4/16 MB and over: %u:%llu %u:%llu %u:%llu %u:%llu MB | biggest private (base:committed/reserved):%s",
+        by_type[0] >> 20, by_type[1] >> 20, guest >> 20, by_type[2] >> 20, heap_count, heap_allocated >> 20, heap_committed >> 20,
+        rest_count[0], rest[0] >> 20, rest_count[1], rest[1] >> 20, rest_count[2], rest[2] >> 20, rest_count[3], rest[3] >> 20, biggest);
+    sys_log.notice("%s", line);
+    if (log_cb)
+        log_cb(RETRO_LOG_INFO, "RPCS3: %s\n", line.c_str());
+}
+#endif
 
 // Check if a file path has a PKG extension
 static bool is_pkg_file(const std::string& path)
@@ -3385,6 +3487,9 @@ void retro_run(void)
         static u32 s_sw_width = 1280, s_sw_height = 720;
         const bool new_frame = libretro_take_software_frame(&pixels, &sw_width, &sw_height, &sw_pitch);
         libretro_check_frame_stall(new_frame);
+#ifdef RPCS3_UWP
+        libretro_report_memory();
+#endif
         if (new_frame)
         {
             report_frame_size(sw_width, sw_height);
