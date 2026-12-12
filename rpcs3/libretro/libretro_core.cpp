@@ -30,6 +30,7 @@
 #include "Emu/Cell/Modules/sceNpTrophy.h"
 #include "Emu/Cell/Modules/sceNp.h"
 #include "Emu/Cell/PPUThread.h"
+#include "Emu/Cell/SPUThread.h"
 #ifdef RPCS3_UWP
 #include "Emu/RSX/uwp_rsx_sampler.h"
 #endif
@@ -343,7 +344,8 @@ static void libretro_show_message(const char* msg, unsigned frames = 180)
 // renderer flipped without copying a frame out. Frames handed over but none
 // taken: the handoff to retro_run. VBLANKs posted behind those requested: the
 // frontend-paced VBLANK thread. The first report of a stall also says where
-// each PPU thread is (the function or syscall it waits in) and, on the Xbox,
+// each PPU thread is (the function or syscall it waits in; for one that runs,
+// its PC and call stack in the game's code), where each SPU thread is, and, on the Xbox,
 // what the RSX thread is doing and where its FIFO stands: the RSX waiting for
 // the game (a semaphore, the FIFO empty) or the game waiting for the RSX.
 static void libretro_check_frame_stall(bool new_frame)
@@ -410,8 +412,21 @@ static void libretro_check_frame_stall(bool new_frame)
             std::any data;
             ppu.dump_misc(misc, data);
             fmt::append(threads, "\n%s: %s", ppu.get_name(), misc);
+            // A thread that runs through a stall spins in the game's code: where
+            if (cpu_flag::wait - ppu.state)
+                fmt::append(threads, "\nPC 0x%x LR 0x%x, call stack:\n%s", ppu.cia, ppu.lr, ppu.dump_callstack());
         });
         rsx_log.error("libretro: PPU threads at the stall:%s", threads);
+
+        std::string spus;
+        idm::select<named_thread<spu_thread>>([&](u32, spu_thread& spu)
+        {
+            std::string misc;
+            std::any data;
+            spu.dump_misc(misc, data);
+            fmt::append(spus, "\n%s: PC 0x%x, %s", spu.get_name(), spu.pc, misc);
+        });
+        rsx_log.error("libretro: SPU threads at the stall:%s", spus);
     }
 
     s_report_us = now;
@@ -1277,9 +1292,20 @@ namespace
             // rpcs3_xbox_perf_log: RPCS3's errors and warnings to the frontend's log too (a stall report, why a
             // game froze), at most 50 lines a second so a warning repeated every draw cannot flood it.
             // rpcs3_xbox_ppu_profiler: the profiler's results (notices) too, not counted against that limit.
+            // Line by line: a frontend may cut a long message (the Xbox app at 1 KB), and a stall report is long
+            const auto by_line = [&](retro_log_level level)
+            {
+                for (usz start = 0; start < text.size();)
+                {
+                    const usz end = std::min(text.find('\n', start), text.size());
+                    log_cb(level, "RPCS3 %.*s%.*s\n", start ? 0 : static_cast<int>(prefix.size()), prefix.data(),
+                        static_cast<int>(std::min<usz>(end - start, 900)), text.data() + start);
+                    start = end + 1;
+                }
+            };
             if (profiler && log_cb && std::string_view(msg->name) == "profiler")
             {
-                log_cb(RETRO_LOG_INFO, "RPCS3 %.*s%.*s\n", static_cast<int>(prefix.size()), prefix.data(), static_cast<int>(text.size()), text.data());
+                by_line(RETRO_LOG_INFO);
                 return;
             }
             if (!forward || !log_cb || static_cast<logs::level>(msg) > logs::level::warning)
@@ -1289,8 +1315,7 @@ namespace
                 window = sec, sent = 0;
             if (++sent > 50)
                 return;
-            log_cb(static_cast<logs::level>(msg) == logs::level::warning ? RETRO_LOG_WARN : RETRO_LOG_ERROR, "RPCS3 %.*s%.*s\n",
-                static_cast<int>(prefix.size()), prefix.data(), static_cast<int>(text.size()), text.data());
+            by_line(static_cast<logs::level>(msg) == logs::level::warning ? RETRO_LOG_WARN : RETRO_LOG_ERROR);
 #else
             static_cast<void>(msg), static_cast<void>(prefix), static_cast<void>(text);
 #endif
@@ -2789,17 +2814,6 @@ static void uwp_perf_to_log(const rsx::uwp_perf_window& w)
 {
     if (!log_cb)
         return;
-    // Once: where the thread scheduler (rpcs3_thread_scheduler) places the threads, as CPU masks
-    static bool s_placement_logged = false;
-    if (!std::exchange(s_placement_logged, true))
-    {
-        const bool pinned = g_cfg.core.thread_scheduler != thread_scheduler_mode::os;
-        log_cb(RETRO_LOG_INFO, "RPCS3 perf: thread placement %s: process 0x%llx, PPU 0x%llx, RSX 0x%llx, SPU 0x%llx\n",
-            pinned ? "pinned" : "left to the OS", static_cast<unsigned long long>(thread_ctrl::get_process_affinity_mask()),
-            static_cast<unsigned long long>(pinned ? thread_ctrl::get_affinity_mask(thread_class::ppu) : 0),
-            static_cast<unsigned long long>(pinned ? thread_ctrl::get_affinity_mask(thread_class::rsx) : 0),
-            static_cast<unsigned long long>(pinned ? thread_ctrl::get_affinity_mask(thread_class::spu) : 0));
-    }
     // Waits the RSX thread did for the GPU, per frame: occlusion query reads, slow backend local tasks
     // (flushes the PPU asked for), fence waits. The counters run for the whole session; differences here.
     static u64 s_q_us, s_q_n, s_q_hard, s_t_us, s_t_n, s_f_us, s_f_n, s_q_sync;

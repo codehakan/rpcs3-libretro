@@ -382,7 +382,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
     // ==================== SCHEDULING ====================
     {
         "rpcs3_thread_scheduler", "Thread Scheduler", NULL,
-        "Who places the emulator's threads on the CPU's cores, as in RPCS3. Operating System leaves it to the system; the RPCS3 schedulers pin PPU, SPU and RSX threads to cores of their own, laid out for a few desktop CPUs. On the Xbox both RPCS3 schedulers give the PPU threads a core of their own, the RSX the core before it and the SPU threads the rest. Has no effect on Android, where the core cannot pin threads.",
+        "Who places the emulator's threads on the CPU's cores, as in RPCS3. Operating System leaves it to the system; the RPCS3 schedulers pin PPU, SPU and RSX threads to cores of their own, laid out for a few desktop CPUs. Has no effect on Android, where the core cannot pin threads.",
         NULL, "threads",
         { {"os", "Operating System"}, {"old", "RPCS3 Scheduler"}, {"alt", "RPCS3 Alternative Scheduler"}, {NULL, NULL} },
         "os"

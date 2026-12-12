@@ -4,8 +4,8 @@ What changed in the libretro core of this fork, newest first. Changes that come 
 
 ## December 2026
 
-- Xbox: the two RPCS3 thread schedulers of the Thread Scheduler option now place the threads on the Xbox's cores. The PPU threads get the last core to themselves, the RSX threads the core before it, and the SPU threads the others. None of RPCS3's desktop layouts applies to the app's 8 logical CPUs, so until now the threads went wherever the system put them. Uncharted 3 is limited by its PPU main thread, which shared a core with busy SPU threads. The gain is not measured yet; Operating System stays the default.
-- Xbox: a debug option, Xbox: PPU Profiler, turns on RPCS3's PPU profiler and writes its results to the frontend's log every minute: the game code the PPU threads run most and the system calls they wait in. With the Performance Log, the log also says once where the threads were placed.
+- Xbox: a debug option, Xbox: PPU Profiler, turns on RPCS3's PPU profiler and writes its results to the frontend's log every minute: the game code the PPU threads run most and the system calls they wait in.
+- A stall report now also says where a PPU thread that keeps running through the stall is in the game's code (its PC, LR and call stack), and where each SPU thread is. On the Xbox, with the Performance Log, RPCS3's errors and warnings reach the frontend's log line by line; the Xbox app cuts a log message at 1 KB, which cut the report part way. Uncharted 3 still sometimes freezes at its title screen with its PPU main thread running, and the report said nothing about where.
 
 ## November 2026
 
