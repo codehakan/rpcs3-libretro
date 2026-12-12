@@ -2,6 +2,10 @@
 
 What changed in the libretro core of this fork, newest first. Changes that come with a merge of upstream RPCS3 are in upstream's own history; a merge is noted here with the upstream build it brought in.
 
+## December 2026
+
+- Xbox: the pause watchdog (which pauses the game when the frontend stops calling retro_run, as for a menu) waits 1.5 s instead of 100 ms. Heavy scenes whose frames take longer than 100 ms by themselves were paused and resumed many times a second: Uncharted 3's title screen at 5-8 fps, 7-10 times in 10 s. The Xbox app's pause panel keeps retro_run from running far longer than that.
+
 ## November 2026
 
 - Use Re-BAR Memory for GPU Uploads is off by default, as RPCS3's own setting is; it was on, and its description said RPCS3 had it on too. A frontend that answered the core's options got Re-BAR uploads without asking for them.

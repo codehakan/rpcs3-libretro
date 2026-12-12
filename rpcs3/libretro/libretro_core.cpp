@@ -264,7 +264,14 @@ static void start_pause_watchdog()
 
     s_pause_watchdog_thread = std::thread([]()
     {
+#ifdef RPCS3_UWP
+        // The Xbox app stops calling retro_run for as long as its pause panel is open, far longer than this. At
+        // 100 ms the watchdog also paused heavy scenes whose frames take that long by themselves (Uncharted 3's
+        // title screen at 5-8 fps paused and resumed 7-10 times in 10 s).
+        constexpr long long pause_threshold_us = 1'500'000;
+#else
         constexpr long long pause_threshold_us = 100'000;
+#endif
         constexpr long long resume_threshold_us = 40'000;
 
         while (!s_pause_watchdog_stop.load())
